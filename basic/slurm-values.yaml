@@ -1,0 +1,143 @@
+# =============================================================================
+# Slurm 集群的 Helm values（chart: oci://ghcr.io/slinkyproject/charts/slurm，版本 1.2.4）
+#
+# 这个 chart 不直接创建 pod，而是渲染出 slurm-operator 的自定义资源（Controller、RestApi、
+# Accounting、LoginSet、NodeSet），再由 operator 创建和维护 pod。
+#
+# 用法（命令在 basic.md 所在目录执行；需先完成 basic.md 第 1-3 章和 4.4 的步骤 1-4）：
+#   helm install slurm oci://ghcr.io/slinkyproject/charts/slurm \
+#     --version 1.2.4 --namespace slurm -f basic/slurm-values.yaml
+# 渲染检查（不安装）：把 install 换成 template。
+#
+# 字段名以 chart 1.2.4 的缺省 values 为准（保存在 backup/ref/charts-1.2.4/slurm-values.yaml）。
+# 下面各 image 块写的都是 chart 的缺省值，显式写出是为了看清并固定版本；
+# 需要自建镜像时，只替换对应的 repository/tag。
+# =============================================================================
+
+# ---- 控制器 slurmctld -----------------------------------------------------------
+controller:
+  slurmctld:
+    image: {repository: ghcr.io/slinkyproject/slurmctld, tag: 26.05-ubuntu26.04}    # 缺省
+  reconfigure:                       # 仅当 inplaceReconfigure=true 时才创建的辅助容器（配置变化时执行 scontrol reconfigure）；当前未启用，pod 里没有它
+    image: {repository: ghcr.io/slinkyproject/slurmctld, tag: 26.05-ubuntu26.04}    # 缺省
+  logfile:                           # 辅助容器：把日志文件输出到容器日志
+    image: {repository: docker.io/library/alpine, tag: latest}                      # 缺省（tag 未固定，会随上游变化）
+  # 追加到 slurm.conf 的参数。chart 缺省会按默认 StorageClass 为 slurmctld 创建 4Gi 的 PVC 保存状态。
+  extraConfMap:
+    GresTypes: "gpu"                 # 声明 gpu 是可调度的通用资源
+    ReturnToService: "2"             # 节点临时失联后自动恢复为可用
+
+# ---- REST API slurmrestd（operator 通过它读写 Slurm 状态）--------------------------
+restapi:
+  slurmrestd:
+    image: {repository: ghcr.io/slinkyproject/slurmrestd, tag: 26.05-ubuntu26.04}   # 缺省
+
+# ---- 记账 slurmdbd + 第 3 章的 MariaDB ---------------------------------------------
+accounting:
+  enabled: true
+  slurmdbd:
+    image: {repository: ghcr.io/slinkyproject/slurmdbd, tag: 26.05-ubuntu26.04}     # 缺省
+  storageConfig:                     # 数据库连接信息，与 chart 缺省值一致，显式写出
+    host: mariadb                    # 第 3 章创建的 Service 名（同在 slurm 命名空间）
+    port: 3306
+    database: slurm_acct_db
+    username: slurm
+    passwordKeyRef: {name: mariadb-password, key: password}   # 第 3 章自动生成的 Secret
+
+# ---- 集群共用的配置文件 -------------------------------------------------------------
+# gres.conf 是整个集群共用的一份，所以用 NodeName= 按节点名区分两种 GPU 的设备路径。
+# 节点名 = NodeSet 名 + 序号（h100-0、mi325-0）。
+# 设备路径来自探测 pod 的实测：NVIDIA 为 /dev/nvidia0，AMD 为 /dev/dri/renderD128。
+configFiles:
+  gres.conf: |
+    NodeName=h100-[0-9]  Name=gpu Type=h100   File=/dev/nvidia0
+    NodeName=mi325-[0-9] Name=gpu Type=mi325x File=/dev/dri/renderD128
+
+# ---- 登录节点 ------------------------------------------------------------------------
+loginsets:
+  slinky:                            # LoginSet 名，生成的 Service 名为 slurm-login-slinky
+    enabled: true
+    replicas: 1
+    login:
+      image: {repository: ghcr.io/slinkyproject/login, tag: 26.05-ubuntu26.04}      # 缺省
+      volumeMounts:
+        - {name: shared, mountPath: /shared}          # 与计算节点共享的 NFS
+    initconf:                        # 初始化辅助容器
+      image: {repository: docker.io/library/alpine, tag: latest}                    # 缺省（tag 未固定）
+    podSpec:
+      volumes:
+        - name: shared
+          persistentVolumeClaim: {claimName: do-nfs-pvc}   # 第 2 章的 PVC
+    service:
+      spec:
+        type: ClusterIP              # chart 缺省是 LoadBalancer，会创建公网负载均衡器；这里只在集群内访问
+
+# ---- 计算节点：每种 GPU 一个 NodeSet，每个 pod 对应一个 Slurm 节点 ------------------------
+nodesets:
+  h100:                              # NVIDIA H100，Slurm 节点名 h100-0
+    enabled: true
+    replicas: 1                      # 该 GPU 节点池只有 1 个节点
+    slurmd:
+      image: {repository: ghcr.io/slinkyproject/slurmd, tag: 26.05-ubuntu26.04}     # 缺省；跑 CUDA/NCCL 作业时换成自建镜像
+      resources:                     # requests = limits，让 pod 资源明确；取值是估算（节点可分配 19.85 CPU / 224.7GiB）
+        requests: {cpu: "16", memory: 128Gi, nvidia.com/gpu: 1}   # 整张 GPU 分给这个 pod
+        limits:   {cpu: "16", memory: 128Gi, nvidia.com/gpu: 1}
+      volumeMounts:
+        - {name: shared, mountPath: /shared}
+        - {name: shm, mountPath: /dev/shm}             # 内存卷，避免默认 64MB 的 /dev/shm 不够用
+    logfile:
+      image: {repository: docker.io/library/alpine, tag: latest}                    # 缺省（tag 未固定）
+    extraConfMap:                    # 追加到该 NodeSet 节点定义的参数
+      Gres: "gpu:h100:1"             # 每个节点 1 张 h100，与 gres.conf 对应
+      Features: "nvidia"             # 用户可用 --constraint=nvidia 选择
+    partition:
+      enabled: true                  # 创建与 NodeSet 同名的分区 h100
+      configMap: {State: UP, MaxTime: UNLIMITED}
+    podSpec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        doks.digitalocean.com/gpu-brand: nvidia        # 只落到 NVIDIA 节点
+      tolerations:
+        - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}   # 容忍 GPU 节点的污点
+      volumes:
+        - name: shared
+          persistentVolumeClaim: {claimName: do-nfs-pvc}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 16Gi}
+  mi325:                             # AMD MI325X，Slurm 节点名 mi325-0
+    enabled: true
+    replicas: 1
+    slurmd:
+      image: {repository: ghcr.io/slinkyproject/slurmd, tag: 26.05-ubuntu26.04}     # 缺省，不含 ROCm；跑 ROCm/RCCL 作业时换成自建镜像
+      resources:                     # 节点可分配 19.85 CPU / 147.5GiB
+        requests: {cpu: "16", memory: 96Gi, amd.com/gpu: 1}
+        limits:   {cpu: "16", memory: 96Gi, amd.com/gpu: 1}
+      volumeMounts:
+        - {name: shared, mountPath: /shared}
+        - {name: shm, mountPath: /dev/shm}
+    logfile:
+      image: {repository: docker.io/library/alpine, tag: latest}                    # 缺省（tag 未固定）
+    extraConfMap:
+      Gres: "gpu:mi325x:1"
+      Features: "amd"
+    partition:
+      enabled: true                  # 创建分区 mi325
+      configMap: {State: UP, MaxTime: UNLIMITED}
+    podSpec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        doks.digitalocean.com/gpu-brand: amd           # 只落到 AMD 节点
+      tolerations:
+        - {key: amd.com/gpu, operator: Exists, effect: NoSchedule}
+      volumes:
+        - name: shared
+          persistentVolumeClaim: {claimName: do-nfs-pvc}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 16Gi}
+
+# ---- 分区 ----------------------------------------------------------------------------
+partitions:
+  all:                               # 包含所有 NodeSet 的分区
+    enabled: true
+    nodesets: [ALL]
+    configMap: {Default: "YES", MaxTime: UNLIMITED}    # 设为默认：用户不指定 -p 也能提交

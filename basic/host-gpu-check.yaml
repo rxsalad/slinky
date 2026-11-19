@@ -1,0 +1,58 @@
+# 查看 GPU 节点宿主机上装了哪些 GPU 软件：AMD 节点和 NVIDIA 节点各起一个只读的临时 pod，
+# 把宿主机根目录以只读方式挂到 /host，列出相关文件，然后结束。
+#
+# 注意：pod 是 privileged 并挂载了宿主机根目录（只读），只用于临时查看，用完立即删除：
+#   kubectl apply  -f basic/host-gpu-check.yaml
+#   kubectl -n default logs hostcheck-amd ; kubectl -n default logs hostcheck-nv
+#   kubectl delete -f basic/host-gpu-check.yaml
+# 结果和解读见 basic-concepts.md 第 6 条。节点用标签选择，不写死节点名（节点名会随重建变化）。
+apiVersion: v1
+kind: Pod
+metadata: {name: hostcheck-amd, namespace: default}
+spec:
+  restartPolicy: Never
+  nodeSelector: {doks.digitalocean.com/gpu-brand: amd}
+  tolerations: [{key: amd.com/gpu, operator: Exists, effect: NoSchedule}]
+  containers:
+  - name: c
+    image: docker.io/library/ubuntu:24.04
+    securityContext: {privileged: true}
+    volumeMounts: [{name: host, mountPath: /host, readOnly: true}]
+    command:
+    - sh
+    - -c
+    - |
+      echo "-- ROCm / AMD tools in /usr/bin and /opt on the AMD host:"
+      ls /host/usr/bin /host/opt 2>/dev/null | grep -E "rocm|amd-ctk|amdgpu|^hip" | head -5 || true
+      echo "(nothing listed above = none installed)"
+      echo "-- ROCm/HSA libraries on host (count):"
+      ls /host/usr/lib/x86_64-linux-gnu 2>/dev/null | grep -c -i -E "hsa-runtime|librocm|amdhip|libdrm_amdgpu"
+      echo "-- kernel module amdgpu version:"
+      cat /host/sys/module/amdgpu/version 2>/dev/null || echo "(no version file)"
+      echo "-- CDI specs on host:"
+      ls /host/etc/cdi /host/var/run/cdi 2>&1 | head -4
+  volumes: [{name: host, hostPath: {path: /}}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: hostcheck-nv, namespace: default}
+spec:
+  restartPolicy: Never
+  nodeSelector: {doks.digitalocean.com/gpu-brand: nvidia}
+  tolerations: [{key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}]
+  containers:
+  - name: c
+    image: docker.io/library/ubuntu:24.04
+    securityContext: {privileged: true}
+    volumeMounts: [{name: host, mountPath: /host, readOnly: true}]
+    command:
+    - sh
+    - -c
+    - |
+      echo "-- NVIDIA tools on the NVIDIA host:"
+      ls /host/usr/bin 2>/dev/null | grep -E "^nvidia-(smi|persistenced|container)" | head -8
+      echo "-- user-mode driver libraries on host:"
+      ls /host/usr/lib/x86_64-linux-gnu 2>/dev/null | grep -E "^libcuda\.so\.|^libnvidia-ml\.so\." | head -4
+      echo "-- CDI specs on host:"
+      ls /host/etc/cdi /host/var/run/cdi 2>&1 | head -4
+  volumes: [{name: host, hostPath: {path: /}}]

@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: do-nfs-pv # Unique name for your PV
+  labels:
+    type: nfs-model-share # Optional: lets PVCs select this PV by label
+spec:
+  capacity:
+    storage: 100Gi # Scheduler hint only (NFS won’t enforce quota)
+  accessModes:
+    - ReadWriteMany # NFS supports multi-node read/write
+  persistentVolumeReclaimPolicy: Retain # Safer: PVC delete won’t remove data
+  storageClassName: "" # Static PV (no dynamic provisioner)
+  mountOptions:
+    - vers=4.1 # Remove this option to always use the latest version
+    - nconnect=8 # Number of connections to keep open to the server
+    - hard # Retry I/O until server recovers
+    - timeo=600 # RPC timeout (deciseconds)
+    - retrans=2 # Retries before timing out
+  nfs:
+    server: 10.100.0.12          # Your DO NFS endpoint (IP or hostname)
+    path: /35310957/d0effffa-7098-4ee2-a498-80810845ea0a  # Exact export path (leading / required)

@@ -6,7 +6,9 @@
 > - Slinky 部分来自 `SlinkyProject/slurm-operator`、`slurm-bridge` 仓库文档（已阅读，克隆在 nuc 的 `backup/ref/`）。
 > - 业界实践来自 2026-11 的联网检索，多为厂商自述，无独立市场调研。
 > - K8S 原生方案来自通用知识，未核实。
-> - 文中标注"未实测"的内容是根据文档推断的。
+> - 文中标注"实测"的内容来自本项目在 DOKS 上的部署和实验（详见 `basic.md`）；标注"未实测""推断"的内容是根据文档推断的。
+>
+> **配套文档：** 实操记录见 `basic.md`；概念和原理见 `basic-concepts.md`：[Operator（第 4 条）](basic-concepts.md#operator)、[GPU 驱动与工具（第 6 条）](basic-concepts.md#gpu-userland)、[故障检测与处理（第 7 条）](basic-concepts.md#fault-handling)、[使用方式（第 8 条）](basic-concepts.md#usage)、[伸缩原理（第 9 条）](basic-concepts.md#scaling)、[Slinky 各组件（第 10 条）](basic-concepts.md#components)。
 
 ## 目录
 
@@ -18,7 +20,8 @@
 5. [其他模式与替代方案](#s5)
 6. [业界实践](#s6)
 7. [选型建议](#s7)
-8. [参考](#s8)
+8. [本项目的实测验证](#s8)
+9. [参考](#s9)
 
 ---
 
@@ -83,8 +86,9 @@
 
 - 作业是 pod 里 `slurmd` 拉起的**进程**，不会为每个作业创建 K8S pod。K8S 只看到 NodeSet pod 占着若干 CPU/GPU。
 - 软件环境来自 slurmd 镜像或共享存储（如 `/shared` 里的 conda/venv）；换环境就换镜像，或另建 NodeSet 对应另一个分区。
-- GPU 由 device plugin 分给 pod，再由 `gres.conf` 映射给 Slurm。
-- 资源是两层的：K8S 决定 pod 占多少，Slurm 在 pod 内部再分配给作业。建议显式设置 slurmd 的 CPU 和内存，让 Slurm 的视图与 K8S 一致。
+- GPU 由 device plugin 分给 pod，再由 `gres.conf` 映射给 Slurm。NVIDIA 的驱动工具（`nvidia-smi`、`libcuda`）由节点上的运行时在容器启动时注入，AMD 没有对应机制，ROCm 要自建镜像（实测，见 [第 6 条](basic-concepts.md#gpu-userland)）。
+- 资源是两层的：K8S 决定 pod 占多少，Slurm 在 pod 内部再分配给作业。给 slurmd 设置 CPU 和内存 limits 后，operator 会把它们作为环境变量（`POD_CPUS`、`POD_MEMORY`）传给 slurmd：实测 `CPUEfctv` 和作业分配的内存与 pod 限制一致，但节点登记的 `RealMemory` 仍是宿主机内存，需要时用 `extraConfMap` 显式声明。
+- slurmd 容器是**特权容器**（operator 写死，不是配置项），会看到宿主机的全部设备（实测）。
 - pod 数量由 `replicas` 决定，不一定与 K8S 节点 1:1；要 1:1 用 NodeSet 的 DaemonSet 模式（`scalingMode`）。
 
 <a id="s3-3"></a>
@@ -93,7 +97,7 @@
 
 - 一个 Slurm 集群的 CUDA/ROCm 版本由其 slurmd 镜像决定；换版本就换镜像，或另建 NodeSet，无需改动节点。所以直接运行代码即可，不必靠嵌套容器换环境。
 - 一个 K8S 里可以有多套 Slurm 集群（每套是一个 Helm release + 一组 CRD，可分命名空间；operator 默认监听所有命名空间，也可用 `namespaces` 限定）。例如 CUDA 与 ROCm 各一套，或不同团队各一套。（据 operator 文档推断，未实测。）
-- 镜像里的 CUDA/ROCm 只是用户态库，**内核驱动在宿主机**，镜像版本需与节点驱动兼容。
+- 镜像里的 CUDA/ROCm 只是用户态库，**内核驱动在宿主机**，镜像版本需与节点驱动兼容。分工因厂商而异（实测）：NVIDIA 的驱动用户态库由运行时从节点注入，镜像只需 CUDA 工具包；AMD 的 ROCm 用户态要整套放进镜像（[第 6 条](basic-concepts.md#gpu-userland)）。
 - 多个集群之间，GPU 由 device plugin 按整卡分给各自的 pod，不能共享同一张卡；每套集群还各自占用 slurmctld、login 等管理面资源。
 - 同一集群内用户之间的环境差异（Python、框架版本），仍需靠共享存储里的 conda/venv 或多个 NodeSet。
 
@@ -101,20 +105,26 @@
 
 ### 3.4 operator 的联动
 
-- Slurm 节点状态（idle、allocated、drain 等）写回 pod condition。
-- 缩容、升级前先 drain，作业跑完才删 pod。
-- slurmd 以动态节点注册，pod 增减无需改 `slurm.conf`。
-- NodeSet 可缩到 0，配合 KEDA/HPA 按 Slurm 指标（如排队数）自动伸缩。
+以下行为在本项目里都做过实测（时间线见 `basic.md` 4.11，原理见 [第 9 条](basic-concepts.md#scaling)）：
+
+- **状态写回：** Slurm 节点状态写回 pod 的 condition（`SlurmNodeState*`，实测 `SlurmNodeStateIdle`）。
+- **动态注册：** slurmd 以动态节点注册（`-Z` 加 `--conf-server`），pod 增减无需改 `slurm.conf`；新增 `h100-1`，13 秒 Ready、14 秒 `idle`。
+- **缩容先 drain：** 在节点上跑着 90 秒作业时缩容，节点 1 秒后进入 `drng`，作业完整跑完（`COMPLETED`），pod 在缩容后 108 秒才被删除。
+- **运行中作业的保护：** NodeSet 缺省带 PDB（`maxUnavailable: 0`），选择由 operator 动态设置的标签 `pod-protect=true` 的 pod；作业运行时才有这个标签，用来挡住对忙碌 pod 的自愿驱逐。
+- **节点记录保留：** 缩容后 Slurm 里的节点记录保留为 `drain`（缺省 `pruneSlurmNodeRecords: Never`），再次扩容时自动重用。
+- **缩到 0：** NodeSet 可缩到 0，期间提交的作业保持 `PENDING`，节点回来后自动运行；配合 KEDA/HPA 可按 Slurm 指标（如排队数）自动伸缩（上游文档支持，本项目未搭建）。
 
 <a id="s3-5"></a>
 
 ### 3.5 要求与限制
 
 - Slurm 须使用 configless、`auth/slurm`、`auth/jwt`、`use_client_ids`；最低 Slurm 25.11。
-- operator chart 1.2.X、1.3.X 支持 K8S 1.35–1.37。
+- 版本：chart 的 `kubeVersion` 为 `>= 1.29.0-0`；官方兼容矩阵里 1.2.X、1.3.X 支持 K8S 1.35–1.37（1.3.0 目前只有预发布 `1.3.0-rc1`）。本项目用 1.2.4，K8S 1.36.6。
 - 家目录和共享数据需要 RWX 存储。
 - 多节点 GPU 性能取决于 RDMA 网卡是否接入 pod（Multus/SR-IOV），见 operator 的 `docs/usage/sriov.md`。
 - 排错要看两层：K8S 管 pod，Slurm 管作业。
+- **扩容的单位是整块 GPU 节点：** 每个 slurmd pod 独占 1 张 GPU，且每个 K8S 节点最多一个 slurmd pod，所以 NodeSet 的最大副本数等于该类型的 GPU 节点数；只加副本不加节点，新 pod 一直 `Pending`（实测）。
+- **登录节点的缺省值要改：** chart 缺省把登录 Service 设为 `LoadBalancer`（会创建公网负载均衡器），只在集群内使用时要改成 `ClusterIP`；用户身份缺省只有 root，多用户要自己接 LDAP/SSSD（[第 8 条](basic-concepts.md#usage)）。
 
 <a id="s3-6"></a>
 
@@ -123,7 +133,7 @@
 默认就是直接运行代码。若用户要沿用 `--container-image`，可用 pyxis + enroot：
 
 - 官方提供 `slurmd-pyxis`、`login-pyxis` 镜像，配置 `plugstack.conf`（必须用通配符 `include /usr/share/pyxis/*`），建议单独的 NodeSet 和分区。
-- 官方文档要求登录节点做 enroot 操作时 `privileged=true`；计算节点的权限需求文档没写，需实测。
+- 官方文档要求登录节点做 enroot 操作时 `privileged=true`；计算节点的权限需求文档没写。实测 slurmd 容器本来就是特权容器（operator 写死），所以计算节点上大概率不需要再额外开特权（推断；容器作业本身没有测试）。
 - 这是折中方案。本身就是容器的负载更适合模式 B 或 K8S 原生方案。
 
 [↑ 回到目录](#top)
@@ -157,7 +167,7 @@
 
 **主要限制：** 默认整节点独占；不支持 pod resize、topologySpreadConstraints、required 亲和（放置需求用 Slurm 分区或约束表达）。支持 DRA（CPU、NVIDIA GPU/MIG、DRANET）和 device plugin。
 
-**版本（与本集群相关）：** bridge 1.0–1.2 不支持 K8S 1.37，1.3.X 才支持；已发布的 chart 最新为 1.2.4，main 为 1.4.0-rc1。**本集群（K8S 1.37.2）用已发布的 bridge 不在官方支持范围内。** 内置 PodGroup 依赖 K8S 的 `GenericWorkload` 特性门，DOKS 是否可开未验证。
+**版本（与本集群相关）：** bridge 1.0–1.2 不支持 K8S 1.37，1.3.X 才支持；已发布的 chart 最新为 1.2.4，main 为 1.4.0-rc1。本集群 K8S 为 1.36.6，已发布的 bridge 1.2.x 在官方支持范围内（若将来升级到 1.37 则不在范围内）。内置 PodGroup 在 K8S 1.36 上使用 `scheduling.k8s.io/v1alpha2`，依赖 `GenericWorkload` 特性门，DOKS 是否可开未验证。
 
 [↑ 回到目录](#top)
 
@@ -207,7 +217,7 @@
 2. 作业是直接运行的代码，还是本身就是容器？前者 → 模式 A；后者 → 模式 B。
 3. 已有 Slurm 集群吗？有 → 考虑模式 C。
 
-**本项目：** DOKS 上 2 × H100 单卡节点，用户以 Slurm 方式直接运行代码，采用**模式 A**（部署方案见 `basic.md` 第 2 章）。不做容器作业；将来有容器化负载时先评估 Kueue，或等 bridge 1.3.x。
+**本项目：** DOKS（K8S 1.36.6）上 1 × H100 + 1 × MI325X 的 NVIDIA/AMD 混合 GPU 集群，用户以 Slurm 方式直接运行代码，采用**模式 A**，每种 GPU 一个 NodeSet 和分区（部署方案见 `basic.md` 第 4 章）。不做容器作业；将来有容器化负载时先评估 Kueue，或评估 bridge 1.2.x。实测结果见第 8 节。
 
 [↑ 回到目录](#top)
 
@@ -215,12 +225,46 @@
 
 <a id="s8"></a>
 
-## 8. 参考
+## 8. 本项目的实测验证（模式 A）
+
+模式 A 在本项目（DOKS 1.36.6，Slurm 26.05.6，slurm-operator 1.2.4）上做过部署和实验，结论如下（细节和命令见 `basic.md`）：
+
+| 项目 | 结论 |
+|------|------|
+| 部署 | **已验证。** 两个 NodeSet（H100、MI325X）各对应一个分区，记账接 MariaDB，共享 `/shared` 用 NFS，约 30 秒全部就绪 |
+| 调度和 GPU | **已验证。** `srun` 跨两种 GPU 节点，`nvidia-smi`、`--constraint`、默认分区、并行单卡作业都正常 |
+| 记账 | **已验证。** slurmdbd 建了 34 张表，`sacct` 有作业记录 |
+| 访问 | `kubectl exec` 进登录节点、controller 内执行、集群内 REST API 提交作业都**已验证**；SSH 和多用户**未配置** |
+| 扩缩容 | **已验证。** 扩容 13 秒 idle；缩容先 drain，运行中的作业跑完才删 pod；缩到 0 作业排队、回来后自动运行；删除 pod 后 46 秒内恢复 |
+| 故障检测 | **只有一部分。** 有 K8S 节点状态、DOKS 的 GPU 状态、device plugin 健康；Slurm 没有 `HealthCheckProgram`；operator 的联动和 DOKS 自动修复**都没有配置**（自动修复的示例已用 `--dry-run` 校验，未应用） |
+| 自动伸缩 | **未搭建**（没有 Prometheus、KEDA，节点池也没开自动伸缩） |
+
+**没有测试的：** 多套 Slurm 集群并存（3.3）；模式 B（slurm-bridge）和模式 C；容器作业（pyxis）；节点间多节点 GPU 通信（NCCL 等）；SSH 和多用户身份；超过 2 个节点的规模。
+
+**实测后对选型的补充：**
+
+- **特权容器：** slurmd 是特权容器且不可配置，对多租户或安全要求高的环境要评估。
+- **内存视图：** Slurm 登记的内存是宿主机的，与 pod 限制不一致，需要显式声明 `RealMemory`。
+- **GPU 工具链：** AMD 节点要自建 ROCm 镜像；NVIDIA 节点的驱动工具由运行时注入，但 CUDA 工具包仍要自己提供。
+- **粒度：** 一个 GPU 节点一个 slurmd pod，Slurm 节点与 K8S 节点 1:1，扩容单位是整块节点。
+- **入口和身份：** 缺省只有 root 和 `kubectl exec` 这一种入口，面向研究人员要补 SSH 和身份服务。
+
+[↑ 回到目录](#top)
+
+---
+
+<a id="s9"></a>
+
+## 9. 参考
 
 **Slinky**
 - https://github.com/SlinkyProject/slurm-operator（`docs/concepts/`、`docs/usage/`：hybrid、pyxis、autoscaling、sriov）
 - https://github.com/SlinkyProject/slurm-bridge（`docs/architecture.md`、`workload.md`、`config.md`、`podgroup.md`）
 - https://github.com/DO-FDE/slinky-on-doks
+
+**本项目**
+- `basic.md`（实操记录）、`basic-concepts.md`（概念与原理）
+- https://docs.digitalocean.com/products/kubernetes/how-to/configure-automatic-node-remediation/（DOKS 自动节点修复）
 
 **业界**
 - https://docs.coreweave.com/coreweave-machine-learning-and-ai/training/sunk

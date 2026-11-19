@@ -1,0 +1,72 @@
+# NFS 挂载验证：在 CPU、NVIDIA GPU、AMD GPU 节点各起一个 pod 挂载 do-nfs-pvc，互相读写文件
+# 用法：kubectl apply -f basic/nfs-test.yaml （PVC 在 slurm 命名空间，pod 必须同命名空间）
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nfs-test-cpu
+  namespace: slurm
+spec:
+  restartPolicy: Never
+  nodeSelector:
+    doks.digitalocean.com/node-pool: rs-cpu-pool
+  containers:
+  - name: t
+    image: busybox:1.37
+    command: ["sh", "-c", "echo from-cpu-$(hostname) > /shared/test-cpu.txt && sleep 3600"]
+    volumeMounts:
+    - name: s
+      mountPath: /shared
+  volumes:
+  - name: s
+    persistentVolumeClaim:
+      claimName: do-nfs-pvc
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nfs-test-gpu
+  namespace: slurm
+spec:
+  restartPolicy: Never
+  nodeSelector:
+    doks.digitalocean.com/node-pool: rs-h100-pool
+  tolerations:                       # GPU 节点带 nvidia.com/gpu:NoSchedule 污点
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+  containers:
+  - name: t
+    image: busybox:1.37
+    command: ["sh", "-c", "echo from-gpu-$(hostname) > /shared/test-gpu.txt && sleep 3600"]
+    volumeMounts:
+    - name: s
+      mountPath: /shared
+  volumes:
+  - name: s
+    persistentVolumeClaim:
+      claimName: do-nfs-pvc
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nfs-test-amd
+  namespace: slurm
+spec:
+  restartPolicy: Never
+  nodeSelector:
+    doks.digitalocean.com/node-pool: rs-mi325-pool
+  tolerations:                       # AMD 节点带 amd.com/gpu:NoSchedule 污点
+  - key: amd.com/gpu
+    operator: Exists
+    effect: NoSchedule
+  containers:
+  - name: t
+    image: busybox:1.37
+    command: ["sh", "-c", "echo from-amd-$(hostname) > /shared/test-amd.txt && sleep 3600"]
+    volumeMounts:
+    - name: s
+      mountPath: /shared
+  volumes:
+  - name: s
+    persistentVolumeClaim:
+      claimName: do-nfs-pvc

@@ -1,0 +1,400 @@
+# 运行中的 pod slurm-worker-mi325-0 的导出（kubectl -n slurm get pod slurm-worker-mi325-0 -o yaml --show-managed-fields=false），导出时间 2026-11-19。
+# 这是 operator 根据 NodeSet 生成的结果，包含运行时状态和缺省值，仅用于查看和对比，不要用来 apply。
+# 要改配置请修改 basic/slurm-values.yaml 后 helm upgrade。
+apiVersion: v1
+kind: Pod
+metadata:
+  # 注解：Helm 和 operator 写入的元信息，不影响运行。
+  annotations:
+    # kubectl exec / logs 不加 -c 时，默认进入 slurmd 容器。
+    kubectl.kubernetes.io/default-container: slurmd
+    # Helm 注解：这个 pod 的上层资源（NodeSet）属于 Helm release "slurm"（pod 本身由 operator 创建，不是 Helm 直接创建）。
+    meta.helm.sh/release-name: slurm
+    meta.helm.sh/release-namespace: slurm
+    # sshd / sssd 配置的哈希。e3b0c442... 是空内容的 SHA-256，说明没有配置 sshd 和 sssd。
+    slinky.slurm.net/sshd-conf-hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    slinky.slurm.net/sssd-conf-hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    # Slurm 节点拓扑信息，本方案未设置。
+    topology.slinky.slurm.net/spec: ""
+  creationTimestamp: "2026-11-19T03:40:19Z"
+  # 名字前缀。NodeSet 是 StatefulSet 模式，实际名字 = <NodeSet 名>-<序号>。
+  generateName: slurm-worker-mi325-
+  generation: 1
+  # 标签：operator 和 Helm 打的标记，用于选择和管理。
+  labels:
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/instance: slurm-worker-mi325
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: slurmd
+    app.kubernetes.io/part-of: slurm
+    app.kubernetes.io/version: "26.05"
+    # NodeSet 当前 pod 模板的版本哈希，滚动更新时用来判断 pod 是否需要重建。
+    controller.kubernetes.io/hash: 7984d4fd6d
+    helm.sh/chart: slurm-1.2.4
+    # Slurm 节点名，等于 pod 的 hostname（<NodeSet 名>-<序号>）。gres.conf 里的 NodeName= 规则就是按它匹配的。
+    nodeset.slinky.slurm.net/pod-hostname: mi325-0
+    nodeset.slinky.slurm.net/pod-index: "0"
+    nodeset.slinky.slurm.net/pod-name: slurm-worker-mi325-0
+    nodeset.slinky.slurm.net/scaling-mode: StatefulSet
+    slinky.slurm.net/cluster: slurm
+    topology.kubernetes.io/region: nyc2
+  name: slurm-worker-mi325-0
+  namespace: slurm
+  # 属主：NodeSet。删除 NodeSet 会级联删除这个 pod；pod 被删后，operator 会按 NodeSet 重新创建。
+  ownerReferences:
+  - apiVersion: slinky.slurm.net/v1beta1
+    blockOwnerDeletion: true
+    controller: true
+    kind: NodeSet
+    name: slurm-worker-mi325
+    uid: 523d26bb-97ac-4fe8-93ac-e76e15f74432
+  resourceVersion: "61167"
+  uid: a3663cee-8c71-44c8-8d79-6cbc60efa4b5
+# ==== 配置（由 operator 根据 NodeSet 生成）====
+spec:
+  # 反亲和：同一个 K8S 节点上不允许有两个 slurmd pod（NodeSet 缺省不允许超配节点）。
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchExpressions:
+          - key: app.kubernetes.io/name
+            operator: In
+            values:
+            - slurmd
+        topologyKey: kubernetes.io/hostname
+  # 不挂载 K8S API 凭据：slurmd 不需要访问 K8S API。
+  automountServiceAccountToken: false
+  # 主容器 slurmd。启动参数：
+  #   -Z                 以动态节点方式运行（不需要预先写进 slurm.conf）
+  #   --conf-server      向 slurmctld 拉取配置（configless 模式）
+  #   --conf             动态节点自带的参数，来自 NodeSet 的 extraConfMap（Features、Gres）
+  containers:
+  - args:
+    - -Z
+    - --conf-server
+    - slurm-controller.slurm:6817
+    - --conf
+    - '''Features=mi325,amd Gres=gpu:mi325x:1'''
+    env:
+    # env：operator 把 pod 的信息传给 slurmd。POD_TOPOLOGY 取自上面的拓扑注解。
+    - name: POD_TOPOLOGY
+      valueFrom:
+        fieldRef:
+          apiVersion: v1
+          fieldPath: metadata.annotations['topology.slinky.slurm.net/spec']
+    # POD_CPUS / POD_MEMORY：pod 的 CPU（核）和内存（MB）限制。推断：这解释了为什么作业的 AllocTRES 内存与 pod 限制一致，而节点登记的 RealMemory 是宿主机内存。
+    - name: POD_CPUS
+      value: "16"
+    - name: POD_MEMORY
+      value: "98304"
+    # 镜像：Slinky 的 slurmd（chart 缺省值），不含 CUDA/ROCm 库。
+    image: ghcr.io/slinkyproject/slurmd:26.05-ubuntu26.04
+    imagePullPolicy: IfNotPresent
+    # preStop：pod 终止前，先把这个 Slurm 节点置为 down 再 drain，避免新作业调度上来（operator 的缺省行为）。
+    lifecycle:
+      preStop:
+        exec:
+          command:
+          - /usr/bin/sh
+          - -c
+          - 'scontrol update nodename=$(hostname) state=down reason=''slurm-operator:
+            Pod is terminating''; scontrol update nodename=$(hostname) state=drain
+            reason=''slurm-operator: Pod is terminating'';'
+    # 三个探针：访问 slurmd 的 /livez（存活、启动）和 /readyz（就绪）。就绪后才算可用，所以容器状态是 2/2。
+    livenessProbe:
+      failureThreshold: 6
+      httpGet:
+        path: /livez
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    name: slurmd
+    # slurmd 监听 6818，slurmctld 通过它向节点派发作业。
+    ports:
+    - containerPort: 6818
+      name: slurmd
+      protocol: TCP
+    readinessProbe:
+      failureThreshold: 3
+      httpGet:
+        path: /readyz
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    # 资源：requests = limits。GPU（nvidia.com/gpu 或 amd.com/gpu）按整张分给 pod，由集群自带的 device plugin 完成。
+    resources:
+      limits:
+        amd.com/gpu: "1"
+        cpu: "16"
+        memory: 96Gi
+      requests:
+        amd.com/gpu: "1"
+        cpu: "16"
+        memory: 96Gi
+    # slurmd 是特权容器（operator 写死，不是 values 里的配置），并加了几个能力。特权容器会看到宿主机的全部设备。
+    securityContext:
+      capabilities:
+        add:
+        - BPF
+        - NET_ADMIN
+        - SYS_ADMIN
+        - SYS_RESOURCE
+        - SYS_NICE
+      privileged: true
+    startupProbe:
+      failureThreshold: 6
+      httpGet:
+        path: /livez
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    # 挂载：/shared 是 NFS（第 2 章的 PVC do-nfs-pvc），与登录节点和另一个 NodeSet 共享。
+    - mountPath: /shared
+      name: shared
+    # /dev/shm：内存卷（见下方 volumes），避免默认 64MB 不够用。
+    - mountPath: /dev/shm
+      name: shm
+    # /etc/slurm：只读，里面只有 slurm.key（Slurm 认证密钥，来自 Secret slurm-auth-slurm）。其他配置通过 --conf-server 从 slurmctld 拉取。
+    - mountPath: /etc/slurm
+      name: slurm-etc
+      readOnly: true
+    # /var/log/slurm：slurmd 日志的命名管道，由 logfile 容器读取并输出到容器日志。
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+    # /var/spool/slurmd：slurmd 的运行时数据，emptyDir，pod 重建后丢失。
+    - mountPath: /var/spool/slurmd
+      name: slurmd-spool
+  # 额外的 DNS 搜索域：Slurm 节点之间可以用短主机名互相解析。
+  dnsConfig:
+    searches:
+    - slurm-workers-slurm.slurm.svc.cluster.local
+  dnsPolicy: ClusterFirst
+  enableServiceLinks: false
+  # pod 主机名 = Slurm 节点名。subdomain 对应 headless Service slurm-workers-slurm，用来给每个 pod 稳定的 DNS 名。
+  hostname: mi325-0
+  # logfile：sidecar（restartPolicy: Always 的 init 容器，会一直运行）。它创建命名管道 /var/log/slurm/slurmd.log 并持续读取，这样 slurmd 的日志就能出现在 kubectl logs 里。
+  initContainers:
+  - command:
+    - sh
+    - -c
+    - "#!/usr/bin/env sh\n# SPDX-FileCopyrightText: Copyright (C) SchedMD LLC.\n#
+      SPDX-License-Identifier: Apache-2.0\n\nset -eu\n\nSOCKET=\"${SOCKET:-\"/tmp/logfile.log\"}\"\n\ntrap
+      \"exit 0\" TERM\ntrap \"exit 1\" INT HUP\n\nmkdir -v -p \"$(dirname \"$SOCKET\")\"\nif
+      ! [ -p \"$SOCKET\" ]; then\n\trm -f \"$SOCKET\"\n\tmkfifo -m 777 \"$SOCKET\"\nfi\n\nwhile
+      true; do\n\tcat \"$SOCKET\" || true\n\tsleep 1\ndone\n"
+    env:
+    - name: SOCKET
+      value: /var/log/slurm/slurmd.log
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+    name: logfile
+    resources: {}
+    restartPolicy: Always
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+  # 调度结果：落在对应的 GPU 节点上。
+  nodeName: rs-mi325-pool-3a0dwz
+  # nodeSelector：来自 values，只允许调度到对应 GPU 品牌的节点。
+  nodeSelector:
+    doks.digitalocean.com/gpu-brand: amd
+    kubernetes.io/os: linux
+  preemptionPolicy: PreemptLowerPriority
+  priority: 0
+  restartPolicy: Always
+  schedulerName: default-scheduler
+  securityContext: {}
+  serviceAccount: default
+  serviceAccountName: default
+  subdomain: slurm-workers-slurm
+  terminationGracePeriodSeconds: 30
+  # 容忍度：第一条来自 values（容忍 GPU 节点的污点），后两条是 K8S 自动加的。
+  tolerations:
+  - effect: NoSchedule
+    key: amd.com/gpu
+    operator: Exists
+  - effect: NoExecute
+    key: node.kubernetes.io/not-ready
+    operator: Exists
+    tolerationSeconds: 300
+  - effect: NoExecute
+    key: node.kubernetes.io/unreachable
+    operator: Exists
+    tolerationSeconds: 300
+  # 存储卷定义：
+  volumes:
+  - name: shared
+    persistentVolumeClaim:
+      claimName: do-nfs-pvc
+  # 内存卷（medium: Memory），挂到 /dev/shm，上限 16Gi（values 里设置）。
+  - emptyDir:
+      medium: Memory
+      sizeLimit: 16Gi
+    name: shm
+  # projected Secret：只挂 slurm.key，defaultMode 384 = 八进制 0600（仅属主可读写）。
+  - name: slurm-etc
+    projected:
+      defaultMode: 384
+      sources:
+      - secret:
+          items:
+          - key: slurm.key
+            path: slurm.key
+          name: slurm-auth-slurm
+  - emptyDir:
+      medium: Memory
+    name: slurm-logfile
+  - emptyDir: {}
+    name: slurmd-spool
+# ==== 运行时状态（由 K8S 和 operator 填写，不是配置）====
+status:
+  allocatedResources:
+    amd.com/gpu: "1"
+    cpu: "16"
+    memory: 96Gi
+  # conditions：SlurmNodeStateIdle 是 operator 写入的自定义状态，反映 Slurm 节点状态（idle / allocated / drain 等）；其余是 K8S 标准状态。
+  conditions:
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-19T03:40:29Z"
+    status: "True"
+    type: SlurmNodeStateIdle
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-19T03:40:19Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodReadyToStartContainers
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-19T03:40:19Z"
+    observedGeneration: 1
+    status: "True"
+    type: Initialized
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-19T03:40:30Z"
+    observedGeneration: 1
+    status: "True"
+    type: Ready
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-19T03:40:30Z"
+    observedGeneration: 1
+    status: "True"
+    type: ContainersReady
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-19T03:40:19Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodScheduled
+  containerStatuses:
+  - allocatedResources:
+      amd.com/gpu: "1"
+      cpu: "16"
+      memory: 96Gi
+    # device plugin 回报的实际分配：这张 GPU 的唯一标识（UUID）和健康状态。
+    allocatedResourcesStatus:
+    - name: amd.com/gpu
+      resources:
+      - health: Healthy
+        resourceID: 0000:83:00.0
+    containerID: containerd://7d70df8ca5d037727a9b1b45dfc43734bc82fb5df1937d15d0691bcca6d83290
+    image: ghcr.io/slinkyproject/slurmd:26.05-ubuntu26.04
+    imageID: ghcr.io/slinkyproject/slurmd@sha256:0f3d21eaca20b5c1278db869a252acb70c371a6b7645afdd2b60398809382363
+    lastState: {}
+    name: slurmd
+    ready: true
+    resources:
+      limits:
+        amd.com/gpu: "1"
+        cpu: "16"
+        memory: 96Gi
+      requests:
+        amd.com/gpu: "1"
+        cpu: "16"
+        memory: 96Gi
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: "2026-11-19T03:40:24Z"
+    # 容器内的运行用户：uid 0（root）。
+    user:
+      linux:
+        gid: 0
+        supplementalGroups:
+        - 0
+        uid: 0
+    volumeMounts:
+    - mountPath: /shared
+      name: shared
+    - mountPath: /dev/shm
+      name: shm
+    - mountPath: /etc/slurm
+      name: slurm-etc
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+    - mountPath: /var/spool/slurmd
+      name: slurmd-spool
+  # 所在节点的内网 IP（VPC default-nyc2）。
+  hostIP: 10.100.0.14
+  hostIPs:
+  - ip: 10.100.0.14
+  initContainerStatuses:
+  - containerID: containerd://fed240d7c792aa4e28a9d1969b0937a80f30b1f23c8c20f032f59403f6fe2445
+    image: docker.io/library/alpine:latest
+    imageID: docker.io/library/alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    lastState: {}
+    name: logfile
+    ready: true
+    resources: {}
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: "2026-11-19T03:40:19Z"
+    user:
+      linux:
+        gid: 0
+        supplementalGroups:
+        - 0
+        - 1
+        - 2
+        - 3
+        - 4
+        - 6
+        - 10
+        - 11
+        - 20
+        - 26
+        - 27
+        uid: 0
+    volumeMounts:
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+  observedGeneration: 1
+  phase: Running
+  # pod 的集群内 IP。
+  podIP: 10.153.1.3
+  podIPs:
+  - ip: 10.153.1.3
+  # QoS 是 Burstable 而不是 Guaranteed：sidecar 容器 logfile 没有设置资源，K8S 按整个 pod 判断。
+  qosClass: Burstable
+  resources:
+    limits:
+      cpu: "16"
+      memory: 96Gi
+    requests:
+      cpu: 15978m
+      memory: 96Gi
+  startTime: "2026-11-19T03:40:19Z"

@@ -1,0 +1,64 @@
+# =============================================================================
+# DOKS 自动节点修复的配置示例（示例文件，未应用到集群）
+#
+# 依据：DigitalOcean 官方文档 "How to Configure Automatic Node Remediation for DigitalOcean
+# Kubernetes Clusters"（公有预览，2026-08-12 更新）。
+# 本集群里这两个资源类型（CRD）已经存在，但没有创建任何配置对象，所以自动修复目前是关闭的。
+#
+# 开启后的效果：节点的某个状态（condition）持续满足条件一段时间，DOKS 会替换整个节点（Droplet）。
+# 这会让节点上的 slurmd pod 和正在运行的作业中断，新节点的创建也需要一定时间。
+# 没有"只告警"的动作，两种动作都会替换节点。
+#
+# 校验（不创建任何资源）：kubectl apply --dry-run=server -f basic/node-remediation.example.yaml
+# 真正开启：去掉 --dry-run，并先确认 inFlightLimit、duration 等取值符合预期。
+# 回退：kubectl delete -f basic/node-remediation.example.yaml
+# =============================================================================
+
+# ---- 集群级开关：名字必须是 user-config，operator 只读这个名字 ----------------------
+apiVersion: dataplane-operator.doks.digitalocean.com/v1alpha1
+kind: DataPlaneOperatorConfig
+metadata:
+  name: user-config
+spec:
+  nodeConditionRemediation:
+    enabled: true                    # false（或没有这个对象）= 不做任何修复，只导出指标
+---
+# ---- H100 节点池的规则 -----------------------------------------------------------------
+apiVersion: dataplane-operator.doks.digitalocean.com/v1alpha1
+kind: NodeRemediationConfig
+metadata:
+  name: gpu-h100
+spec:
+  nodeSelector:
+    doks.digitalocean.com/node-pool: rs-h100-pool    # 只作用于这个节点池（节点标签，已核对存在）
+  startupGracePeriod: 20m            # 新节点创建后的宽限期；官方建议 GPU 大节点设长一些
+  inFlightLimit: 1                   # 同时最多替换 1 个节点；0 = 对该规则选中的节点关闭修复
+  observationDeadline: 4h            # 等待健康的替换节点出现的最长时间
+  unhealthyConditions:
+    - type: Ready                    # 标准的节点状态
+      status: "False"                # 节点 NotReady
+      duration: 10m                  # 持续 10 分钟才处理，避免短暂抖动
+      remediationAction: cordon-drain-replace    # 先 cordon 和 drain 再替换（force-replace 不 drain）
+    # 自定义 GPU 故障状态：需要你自己（例如用 Node Problem Detector）在节点上设置这个 condition，
+    # operator 本身不会创建它。取消注释前先确认节点上确实会出现这个 condition。
+    # - type: CustomGPUHealthSignal
+    #   status: "True"
+    #   duration: 5m
+    #   remediationAction: cordon-drain-replace
+---
+# ---- MI325X 节点池的规则 ----------------------------------------------------------------
+apiVersion: dataplane-operator.doks.digitalocean.com/v1alpha1
+kind: NodeRemediationConfig
+metadata:
+  name: gpu-mi325
+spec:
+  nodeSelector:
+    doks.digitalocean.com/node-pool: rs-mi325-pool
+  startupGracePeriod: 20m
+  inFlightLimit: 1
+  observationDeadline: 4h
+  unhealthyConditions:
+    - type: Ready
+      status: "False"
+      duration: 10m
+      remediationAction: cordon-drain-replace

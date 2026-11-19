@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: do-nfs-pvc
+spec:
+  storageClassName: ""           # Required: disables dynamic provisioning
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 10Gi              # ≤ PV size; not enforced for NFS
+  volumeName: do-nfs-pv          # Bind directly to this PV
+  # selector:                    # ← Optional: uncomment to match by label instead
+  #   matchLabels:
+  #     type: nfs-model-share

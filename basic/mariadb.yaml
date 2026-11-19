@@ -1,0 +1,80 @@
+# =============================================================================
+# Slurm 记账（slurmdbd）使用的数据库：集群内单实例 MariaDB，数据放在块存储卷上
+#
+# 这是一个自定义资源（CR），由 mariadb-operator 处理。operator 会据此自动创建：
+#   StatefulSet / Pod（mariadb-0）、PVC（storage-mariadb-0）、Service（mariadb、
+#   mariadb-internal）、ConfigMap、Secret（密码、证书）、以及 Database/User/Grant 子资源。
+#   完整清单见 basic.md 3.5。
+#
+# 前置条件：已安装 mariadb-operator 及其 CRD（见 basic.md 3.3 步骤 1），且 slurm 命名空间已存在。
+# 用法：    kubectl apply -f basic/mariadb.yaml
+#
+# 名称、库名、用户、Secret 名都与 slurm chart 的 accounting.storageConfig 缺省值一致
+# （host=mariadb、database=slurm_acct_db、username=slurm、Secret=mariadb-password），
+# 所以第 4 章的 slurm values 里不需要改这些。
+# =============================================================================
+apiVersion: k8s.mariadb.com/v1alpha1    # operator 提供的 API 组，版本 v1alpha1
+kind: MariaDB
+metadata:
+  name: mariadb                      # 资源名；也决定 Service 名、StatefulSet 名、pod 名（mariadb-0）
+                                     # slurm chart 缺省的数据库 host 就是 "mariadb"，不要随意改名
+  namespace: slurm                   # 必须与 slurmdbd 同命名空间，才能直接引用下面的密码 Secret
+spec:
+  # ---- 镜像 -----------------------------------------------------------------
+  image: docker.io/library/mariadb:11.8      # 此版本的 CRD 要求显式写镜像，且只支持 MariaDB 官方镜像
+                                             # 11.8 是浮动 tag，会跟随小版本更新（实测为 11.8.9）；要固定版本可写 11.8.9
+
+  # ---- 密码（均由 operator 自动生成，不要把密码写进 YAML）---------------------
+  rootPasswordSecretKeyRef:          # root 密码
+    name: mariadb-root               # 生成的 Secret 名
+    key: password                    # Secret 里的键
+    generate: true                   # true = Secret 不存在时由 operator 自动生成随机密码
+  passwordSecretKeyRef:              # 下面 username 那个用户的密码
+    name: mariadb-password           # slurm chart 缺省引用的 Secret 名，改了这里 chart 也要跟着改
+    key: password
+    generate: true
+    # 查看密码：kubectl -n slurm get secret mariadb-password -o jsonpath='{.data.password}' | base64 -d
+
+  # ---- 库和用户 --------------------------------------------------------------
+  username: slurm                    # operator 会创建这个用户，并授予 database 库上的权限
+  database: slurm_acct_db            # operator 会创建这个库（字符集 utf8）；slurm chart 缺省库名
+
+  # ---- 存储 ------------------------------------------------------------------
+  # operator 把这里写进 StatefulSet 的 volumeClaimTemplates，StatefulSet 据此创建
+  # PVC "storage-mariadb-0"（名字 = 模板名 storage + pod 名 mariadb-0）；挂载到 /var/lib/mysql。
+  storage:
+    size: 10Gi                       # 卷容量。记账数据量很小，10Gi 足够；可以扩容，不能缩小
+    storageClassName: do-block-storage-retain   # Retain：删除 PVC 后 DO 上的卷和数据仍保留
+                                                # 缺省类 do-block-storage 是 Delete，删 PVC 会连数据一起删
+                                                # 代价：清理时要手动删 PV 和 DO 卷（见 basic.md 3.8）
+
+  # ---- 资源 ------------------------------------------------------------------
+  # 管理节点每台约 13.3GiB 内存可分配，数据库只需很少资源。
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}   # 调度时预留的量
+    limits: {memory: 1Gi}                  # 内存上限，超过会被 OOM 终止；没有设 CPU 上限，避免被限流
+
+  # ---- MariaDB 配置（写入 my.cnf，挂载到 /etc/mysql/conf.d）-------------------
+  # 以下参数来自 slurm-operator 上游文档的示例，其中两项按本集群规模调小。
+  # operator 另外还会加入自己的默认参数（skip-name-resolve 等）和 TLS 参数，不需要在这里写。
+  #
+  # 注意：myCnf 是一个多行字符串，块内的每个字符（包括 # 注释）都会原样写进 my.cnf。
+  # 修改块内任何内容都会改变线上配置，operator 可能因此重启数据库。所以各参数的说明写在这里，不写在块内：
+  #   bind-address=*                  监听所有地址，Service 才能从集群内访问
+  #   default_storage_engine=InnoDB   Slurm 记账表使用 InnoDB
+  #   binlog_format=row               二进制日志用行格式
+  #   innodb_autoinc_lock_mode=2      与 binlog_format=row 配套的自增锁模式
+  #   innodb_buffer_pool_size=256M    InnoDB 缓存（须小于上面的内存上限）；上游示例是 4096M，记账数据量小，调小以节省内存
+  #   innodb_lock_wait_timeout=900    等锁超时（秒）
+  #   innodb_log_file_size=64M        事务日志文件大小；上游示例是 1024M，同样调小
+  #   max_allowed_packet=256M         单个数据包上限，取上游示例值
+  myCnf: |
+    [mariadb]
+    bind-address=*
+    default_storage_engine=InnoDB
+    binlog_format=row
+    innodb_autoinc_lock_mode=2
+    innodb_buffer_pool_size=256M     # 上游示例是 4096M，管理节点内存有限，记账数据量小，调小
+    innodb_lock_wait_timeout=900
+    innodb_log_file_size=64M         # 上游示例是 1024M
+    max_allowed_packet=256M
