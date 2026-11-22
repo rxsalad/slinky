@@ -1,0 +1,207 @@
+# =============================================================================
+# GPU Slurm 集群 rx-slurm2 的 Helm values（chart: slurm 1.2.4）
+# 两个 GPU NodeSet（B300 + MI325X），自定义镜像，RDMA 网卡直通，CPU/MEM 不限
+#
+# 命名约定（每集群一 ns）：release/clusterName/namespace 三者同名 rx-slurm2。
+# 用法：
+#   helm install rx-slurm2 oci://ghcr.io/slinkyproject/charts/slurm \
+#     --version 1.2.4 --namespace rx-slurm2 --create-namespace \
+#     -f medium/rx-slurm2/slurm-values.yaml -f medium/rx-slurm2/slurm-values-ssh.yaml
+# 前置（见 8.2）：Secret mariadb-password + CM slurm-ssh-keys 复制进 rx-slurm2 ns。
+#
+# 与 rx-slurm1（第 6 章 CPU 集群）的主要差异：
+#   - 两个 GPU NodeSet（b300 + mi325x），无 CPU NodeSet
+#   - 自定义镜像（:b300-v1 / :mi325x-v1，第 5 章）带 CUDA/ROCm + RDMA 用户态
+#   - **CPU/MEM 不设 limits**——Slurm 直接看到宿主机全量资源（CPUEfctv=224/160，
+#     RealMemory=实际主机内存），无虚拟化损失；GPU 和 RDMA 仍走 device plugin 计数
+#   - **Multus 注解**挂 fabric 网卡进 pod（第 1.8 章 NAD + ip-preserving CNI）
+# =============================================================================
+
+clusterName: rx-slurm2
+
+# ---- 控制器 slurmctld -----------------------------------------------------------
+controller:
+  slurmctld:
+    image: {repository: ghcr.io/slinkyproject/slurmctld, tag: 26.05-ubuntu26.04}
+  reconfigure:
+    image: {repository: ghcr.io/slinkyproject/slurmctld, tag: 26.05-ubuntu26.04}
+  logfile:
+    image: {repository: docker.io/library/alpine, tag: latest}
+  extraConfMap:
+    GresTypes: "gpu"
+    ReturnToService: "2"
+
+# ---- REST API -------------------------------------------------------------------
+restapi:
+  slurmrestd:
+    image: {repository: ghcr.io/slinkyproject/slurmrestd, tag: 26.05-ubuntu26.04}
+
+# ---- 记账：第 3 章的共享 MariaDB（跨 ns FQDN）----------------------------------------
+accounting:
+  enabled: true
+  slurmdbd:
+    image: {repository: ghcr.io/slinkyproject/slurmdbd, tag: 26.05-ubuntu26.04}
+  storageConfig:
+    host: mariadb.mariadb.svc
+    port: 3306
+    database: slurm_acct_db
+    username: slurm
+    passwordKeyRef: {name: mariadb-password, key: password}   # 8.2 前置复制
+
+# ---- 集群共用的 gres.conf（8 个 GPU 的设备路径，1.7/1.8 实测）--------------------------
+configFiles:
+  gres.conf: |
+    NodeName=b300-[0-9]  Name=gpu Type=b300   File=/dev/nvidia0,/dev/nvidia1,/dev/nvidia2,/dev/nvidia3,/dev/nvidia4,/dev/nvidia5,/dev/nvidia6,/dev/nvidia7
+    NodeName=mi325-[0-9] Name=gpu Type=mi325x File=/dev/dri/renderD128,/dev/dri/renderD136,/dev/dri/renderD144,/dev/dri/renderD152,/dev/dri/renderD160,/dev/dri/renderD168,/dev/dri/renderD176,/dev/dri/renderD184
+
+# ---- 登录节点 ---------------------------------------------------------------------
+loginsets:
+  rx-slurm2:
+    enabled: true
+    replicas: 1
+    login:
+      image: {repository: richardxgf/slurm, tag: login-cpu-v1}
+      volumeMounts:
+        - {name: shared, mountPath: /shared, mountPropagation: HostToContainer}
+    initconf:
+      image: {repository: docker.io/library/alpine, tag: latest}
+    podSpec:
+      volumes:
+        - name: shared
+          hostPath: {path: /mnt/ds, type: Directory}
+    service:
+      spec:
+        type: ClusterIP              # SSH overlay（rx-slurm2 专属）覆盖为 LoadBalancer
+
+# ---- 计算节点 B300：自定义镜像 + 8 GPU + 8 RDMA NIC + CPU/MEM 不限 --------------------
+nodesets:
+  b300:
+    enabled: true
+    replicas: 1                      # B300 节点池只有 1 台
+    slurmd:
+      image: {repository: richardxgf/slurm, tag: b300-v1}   # 第 5 章：CUDA + RDMA 用户态
+      resources:                     # GPU/RDMA 走 device plugin；CPU/MEM 不设 → 全量
+                                    # rdma/fabric 与 Multus 注解同号——两层机制各管一半：
+                                    #   资源 = /dev/infiniband/uverbs*（RDMA verbs 直连）
+                                    #   注解 = netdev + ULA（RoCE 需要 IP）；缺一退化为 TCP
+        requests:
+          nvidia.com/gpu: 8
+          rdma/fabric0: 10
+          rdma/fabric2: 10
+          rdma/fabric4: 10
+          rdma/fabric6: 10
+          rdma/fabric8: 10
+          rdma/fabric10: 10
+          rdma/fabric12: 10
+          rdma/fabric14: 10
+        limits:
+          nvidia.com/gpu: 8
+          rdma/fabric0: 10
+          rdma/fabric2: 10
+          rdma/fabric4: 10
+          rdma/fabric6: 10
+          rdma/fabric8: 10
+          rdma/fabric10: 10
+          rdma/fabric12: 10
+          rdma/fabric14: 10
+      volumeMounts:
+        - {name: shared, mountPath: /shared, mountPropagation: HostToContainer}
+        - {name: shm, mountPath: /dev/shm}
+    logfile:
+      image: {repository: docker.io/library/alpine, tag: latest}
+    extraConfMap:
+      Gres: "gpu:b300:8"
+      Features: "nvidia"
+    partition:
+      enabled: true
+      configMap: {State: UP, MaxTime: UNLIMITED}
+    metadata:
+      annotations:                  # Multus 注解放这里（chart 的 metadata 字段）；**NAD 名必须带 ns 前缀**——NAD 在 default ns，pod 在 rx-slurm2 ns，不写前缀 Multus 在 pod 自己的 ns 里找不到
+        k8s.v1.cni.cncf.io/networks: >-
+          default/roce-net-fabric0-rail-optimized@fabric0,
+          default/roce-net-fabric2-rail-optimized@fabric2,
+          default/roce-net-fabric4-rail-optimized@fabric4,
+          default/roce-net-fabric6-rail-optimized@fabric6,
+          default/roce-net-fabric8-rail-optimized@fabric8,
+          default/roce-net-fabric10-rail-optimized@fabric10,
+          default/roce-net-fabric12-rail-optimized@fabric12,
+          default/roce-net-fabric14-rail-optimized@fabric14
+    podSpec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        doks.digitalocean.com/gpu-brand: nvidia
+      tolerations:
+        - {key: nvidia.com/gpu, operator: Exists, effect: NoSchedule}
+      volumes:
+        - name: shared
+          hostPath: {path: /mnt/ds, type: Directory}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 128Gi}
+
+  # ---- 计算节点 MI325X：自定义镜像 + 8 GPU + 8 RDMA NIC + CPU/MEM 不限 -----------------
+  mi325:
+    enabled: true
+    replicas: 1
+    slurmd:
+      image: {repository: richardxgf/slurm, tag: mi325x-v1}  # 第 5 章：ROCm + RDMA 用户态
+      resources:                     # 同 B300：rdma/fabric 与 Multus 注解同号
+        requests:
+          amd.com/gpu: 8
+          rdma/fabric0: 10
+          rdma/fabric1: 10
+          rdma/fabric2: 10
+          rdma/fabric3: 10
+          rdma/fabric4: 10
+          rdma/fabric5: 10
+          rdma/fabric6: 10
+          rdma/fabric7: 10
+        limits:
+          amd.com/gpu: 8
+          rdma/fabric0: 10
+          rdma/fabric1: 10
+          rdma/fabric2: 10
+          rdma/fabric3: 10
+          rdma/fabric4: 10
+          rdma/fabric5: 10
+          rdma/fabric6: 10
+          rdma/fabric7: 10
+      volumeMounts:
+        - {name: shared, mountPath: /shared, mountPropagation: HostToContainer}
+        - {name: shm, mountPath: /dev/shm}
+    logfile:
+      image: {repository: docker.io/library/alpine, tag: latest}
+    extraConfMap:
+      Gres: "gpu:mi325x:8"
+      Features: "amd"
+    partition:
+      enabled: true
+      configMap: {State: UP, MaxTime: UNLIMITED}
+    metadata:
+      annotations:                  # 同 B300：metadata 字段 + **ns 前缀**（NAD 在 default ns）
+        k8s.v1.cni.cncf.io/networks: >-
+          default/roce-net-fabric0@fabric0,
+          default/roce-net-fabric1@fabric1,
+          default/roce-net-fabric2@fabric2,
+          default/roce-net-fabric3@fabric3,
+          default/roce-net-fabric4@fabric4,
+          default/roce-net-fabric5@fabric5,
+          default/roce-net-fabric6@fabric6,
+          default/roce-net-fabric7@fabric7
+    podSpec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        doks.digitalocean.com/gpu-brand: amd
+      tolerations:
+        - {key: amd.com/gpu, operator: Exists, effect: NoSchedule}
+      volumes:
+        - name: shared
+          hostPath: {path: /mnt/ds, type: Directory}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 128Gi}
+
+# ---- 分区 -------------------------------------------------------------------------
+partitions:
+  all:
+    enabled: true
+    nodesets: [ALL]
+    configMap: {Default: "YES", MaxTime: UNLIMITED}

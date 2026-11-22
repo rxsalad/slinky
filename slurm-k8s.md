@@ -8,7 +8,7 @@
 > - K8S 原生方案来自通用知识，未核实。
 > - 文中标注"实测"的内容来自本项目在 DOKS 上的部署和实验（详见 `basic.md`）；标注"未实测""推断"的内容是根据文档推断的。
 >
-> **配套文档：** 实操记录见 `basic.md`；概念和原理见 `basic-concepts.md`：[Operator（第 4 条）](basic-concepts.md#operator)、[GPU 驱动与工具（第 6 条）](basic-concepts.md#gpu-userland)、[故障检测与处理（第 7 条）](basic-concepts.md#fault-handling)、[使用方式（第 8 条）](basic-concepts.md#usage)、[伸缩原理（第 9 条）](basic-concepts.md#scaling)、[Slinky 各组件（第 10 条）](basic-concepts.md#components)。
+> **配套文档：** 实操记录见 `basic.md`；概念和原理见 `concepts.md`：[Operator（第 1 条）](concepts.md#operator)、[GPU 驱动与工具（第 11 条）](concepts.md#gpu-userland)、[故障检测与处理（第 16 条）](concepts.md#fault-handling)、[使用方式（第 14 条）](concepts.md#usage)、[伸缩原理（第 15 条）](concepts.md#scaling)、[Slinky 各组件（第 10 条）](concepts.md#components)。
 
 ## 目录
 
@@ -86,7 +86,7 @@
 
 - 作业是 pod 里 `slurmd` 拉起的**进程**，不会为每个作业创建 K8S pod。K8S 只看到 NodeSet pod 占着若干 CPU/GPU。
 - 软件环境来自 slurmd 镜像或共享存储（如 `/shared` 里的 conda/venv）；换环境就换镜像，或另建 NodeSet 对应另一个分区。
-- GPU 由 device plugin 分给 pod，再由 `gres.conf` 映射给 Slurm。NVIDIA 的驱动工具（`nvidia-smi`、`libcuda`）由节点上的运行时在容器启动时注入，AMD 没有对应机制，ROCm 要自建镜像（实测，见 [第 6 条](basic-concepts.md#gpu-userland)）。
+- GPU 由 device plugin 分给 pod，再由 `gres.conf` 映射给 Slurm。NVIDIA 的驱动工具（`nvidia-smi`、`libcuda`）由节点上的运行时在容器启动时注入，AMD 没有对应机制，ROCm 要自建镜像（实测，见 [第 11 条](concepts.md#gpu-userland)）。
 - 资源是两层的：K8S 决定 pod 占多少，Slurm 在 pod 内部再分配给作业。给 slurmd 设置 CPU 和内存 limits 后，operator 会把它们作为环境变量（`POD_CPUS`、`POD_MEMORY`）传给 slurmd：实测 `CPUEfctv` 和作业分配的内存与 pod 限制一致，但节点登记的 `RealMemory` 仍是宿主机内存，需要时用 `extraConfMap` 显式声明。
 - slurmd 容器是**特权容器**（operator 写死，不是配置项），会看到宿主机的全部设备（实测）。
 - pod 数量由 `replicas` 决定，不一定与 K8S 节点 1:1；要 1:1 用 NodeSet 的 DaemonSet 模式（`scalingMode`）。
@@ -97,7 +97,7 @@
 
 - 一个 Slurm 集群的 CUDA/ROCm 版本由其 slurmd 镜像决定；换版本就换镜像，或另建 NodeSet，无需改动节点。所以直接运行代码即可，不必靠嵌套容器换环境。
 - 一个 K8S 里可以有多套 Slurm 集群（每套是一个 Helm release + 一组 CRD，可分命名空间；operator 默认监听所有命名空间，也可用 `namespaces` 限定）。例如 CUDA 与 ROCm 各一套，或不同团队各一套。（据 operator 文档推断，未实测。）
-- 镜像里的 CUDA/ROCm 只是用户态库，**内核驱动在宿主机**，镜像版本需与节点驱动兼容。分工因厂商而异（实测）：NVIDIA 的驱动用户态库由运行时从节点注入，镜像只需 CUDA 工具包；AMD 的 ROCm 用户态要整套放进镜像（[第 6 条](basic-concepts.md#gpu-userland)）。
+- 镜像里的 CUDA/ROCm 只是用户态库，**内核驱动在宿主机**，镜像版本需与节点驱动兼容。分工因厂商而异（实测）：NVIDIA 的驱动用户态库由运行时从节点注入，镜像只需 CUDA 工具包；AMD 的 ROCm 用户态要整套放进镜像（[第 11 条](concepts.md#gpu-userland)）。
 - 多个集群之间，GPU 由 device plugin 按整卡分给各自的 pod，不能共享同一张卡；每套集群还各自占用 slurmctld、login 等管理面资源。
 - 同一集群内用户之间的环境差异（Python、框架版本），仍需靠共享存储里的 conda/venv 或多个 NodeSet。
 
@@ -105,7 +105,7 @@
 
 ### 3.4 operator 的联动
 
-以下行为在本项目里都做过实测（时间线见 `basic.md` 4.11，原理见 [第 9 条](basic-concepts.md#scaling)）：
+以下行为在本项目里都做过实测（时间线见 `basic.md` 4.11，原理见 [第 15 条](concepts.md#scaling)）：
 
 - **状态写回：** Slurm 节点状态写回 pod 的 condition（`SlurmNodeState*`，实测 `SlurmNodeStateIdle`）。
 - **动态注册：** slurmd 以动态节点注册（`-Z` 加 `--conf-server`），pod 增减无需改 `slurm.conf`；新增 `h100-1`，13 秒 Ready、14 秒 `idle`。
@@ -124,7 +124,7 @@
 - 多节点 GPU 性能取决于 RDMA 网卡是否接入 pod（Multus/SR-IOV），见 operator 的 `docs/usage/sriov.md`。
 - 排错要看两层：K8S 管 pod，Slurm 管作业。
 - **扩容的单位是整块 GPU 节点：** 每个 slurmd pod 独占 1 张 GPU，且每个 K8S 节点最多一个 slurmd pod，所以 NodeSet 的最大副本数等于该类型的 GPU 节点数；只加副本不加节点，新 pod 一直 `Pending`（实测）。
-- **登录节点的缺省值要改：** chart 缺省把登录 Service 设为 `LoadBalancer`（会创建公网负载均衡器），只在集群内使用时要改成 `ClusterIP`；用户身份缺省只有 root，多用户要自己接 LDAP/SSSD（[第 8 条](basic-concepts.md#usage)）。
+- **登录节点的缺省值要改：** chart 缺省把登录 Service 设为 `LoadBalancer`（会创建公网负载均衡器），只在集群内使用时要改成 `ClusterIP`；用户身份缺省只有 root，多用户要自己接 LDAP/SSSD（[第 14 条](concepts.md#usage)）。
 
 <a id="s3-6"></a>
 
@@ -263,7 +263,7 @@
 - https://github.com/DO-FDE/slinky-on-doks
 
 **本项目**
-- `basic.md`（实操记录）、`basic-concepts.md`（概念与原理）
+- `basic.md`（实操记录）、`concepts.md`（概念与原理）
 - https://docs.digitalocean.com/products/kubernetes/how-to/configure-automatic-node-remediation/（DOKS 自动节点修复）
 
 **业界**

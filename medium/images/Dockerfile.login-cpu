@@ -1,0 +1,21 @@
+# =============================================================================
+# richardxgf/slurm:login-cpu —— rx-slurm1 的登录节点（login）镜像
+# 底座：上游 login 26.05（sackd/sshd/sssd 齐备）；层叠排障工具 + pip（开发体验）
+# 构建：docker build -t richardxgf/slurm:login-cpu -f medium/images/Dockerfile.login-cpu medium/images/
+# 注意：login 与 slurmd 是两个不同的底座镜像（login 带 sackd/sshd，没有 slurmd）；
+#       不放 torch——计算都在 worker 上跑，login 只做提交/开发调试（6 章的定位讨论）
+# =============================================================================
+FROM ghcr.io/slinkyproject/login:26.05-ubuntu26.04
+
+# 排障全家桶（上游只有 ping；ip/ss/curl/dig/nc 都没有，实测确认）
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      iproute2 curl dnsutils netcat-openbsd iputils-tracepath \
+      ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# pip：开发调试用（python3 本体上游已带，pip 没有）
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
+    && rm -rf /var/lib/apt/lists/*
+
+# 验证层
+RUN command -v ip ss curl dig nc pip3 && python3 --version

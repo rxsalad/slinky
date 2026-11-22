@@ -1,0 +1,163 @@
+nodes: cpu-1 cpu-0 
+/usr/bin/python3: can't open file '/shared/rx-slurm1-test/allreduce_1g.py': [Errno 2] No such file or directory
+E1122 05:41:51.094000 204 torch/distributed/elastic/multiprocessing/api.py:1002] failed (exitcode: 2) local_rank: 0 (pid: 214) of binary: /usr/bin/python3
+Traceback (most recent call last):
+  File "/usr/local/bin/torchrun", line 8, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py", line 384, in wrapper
+    result = f(*args, **kwargs)
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/run.py", line 1138, in main
+    run(args)
+    ~~~^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/run.py", line 1129, in run
+    elastic_launch(
+    ~~~~~~~~~~~~~~~
+        config=config,
+        ~~~~~~~~~~~~~~
+        entrypoint=cmd,
+        ~~~~~~~~~~~~~~~
+    )(*cmd_args)
+    ~^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/launcher/api.py", line 197, in __call__
+    return launch_agent(
+        self._config,
+    ...<2 lines>...
+        health_check_server=self._health_check_server,
+    )
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/launcher/api.py", line 386, in launch_agent
+    raise ChildFailedError(
+    ...<2 lines>...
+    )
+torch.distributed.elastic.multiprocessing.errors.ChildFailedError: 
+============================================================
+/shared/rx-slurm1-test/allreduce_1g.py FAILED
+------------------------------------------------------------
+Failures:
+  <NO_OTHER_FAILURES>
+------------------------------------------------------------
+Root Cause (first observed failure):
+[0]:
+  time      : 2026-11-22_05:41:51
+  host      : cpu-1.slurm-workers-rx-slurm1.rx-slurm1.svc.cluster.local
+  rank      : 1 (local_rank: 0)
+  exitcode  : 2 (pid: 214) 
+  error_file: <N/A>
+  traceback : To enable traceback see: https://pytorch.org/docs/stable/elastic/errors.html
+============================================================
+[W1122 05:41:51.204876350 TCPStore.cpp:138] [c10d] recvValueWithTimeout failed on SocketImpl(fd=4, addr=[cpu-0.slurm-workers-rx-slurm1.rx-slurm1.svc.cluster.local]:42188, remote=[cpu-1.slurm-workers-rx-slurm1.rx-slurm1.svc.cluster.local]:29511): Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+Exception raised from recvBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:786 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x7ff464dc053d in /usr/local/lib/python3.14/dist-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x7ff464dc1512 in /usr/local/lib/python3.14/dist-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x7ff464dc19d2 in /usr/local/lib/python3.14/dist-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x6a2234d (0x7ff46b87034d in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #4: <unknown function> + 0x6a2333b (0x7ff46b87133b in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #5: c10d::TCPStore::doWait(c10::ArrayRef<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::chrono::duration<long, std::ratio<1l, 1000l> >) + 0xc5 (0x7ff46b86a985 in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #6: c10d::TCPStore::doGet(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x2a (0x7ff46b86b12a in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #7: c10d::TCPStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x8e (0x7ff46b86b23e in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #8: <unknown function> + 0xefba21 (0x7ff47ac69a21 in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_python.so)
+frame #9: <unknown function> + 0x3e9672 (0x7ff47a157672 in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_python.so)
+frame #10: /usr/bin/python3() [0x5edd80]
+frame #11: _PyEval_EvalFrameDefault + 0x47ec (0x5515bc in /usr/bin/python3)
+frame #12: /usr/bin/python3() [0x536aaf]
+frame #13: /usr/bin/python3() [0x63705a]
+frame #14: /usr/bin/python3() [0x5a5883]
+frame #15: _PyEval_EvalFrameDefault + 0x47ec (0x5515bc in /usr/bin/python3)
+frame #16: PyEval_EvalCode + 0x106 (0x547ee6 in /usr/bin/python3)
+frame #17: /usr/bin/python3() [0x6cab01]
+frame #18: /usr/bin/python3() [0x6c76c1]
+frame #19: /usr/bin/python3() [0x6c6d6b]
+frame #20: /usr/bin/python3() [0x6c6839]
+frame #21: Py_RunMain + 0x349 (0x6c44e9 in /usr/bin/python3)
+frame #22: Py_BytesMain + 0x34 (0x673874 in /usr/bin/python3)
+frame #23: <unknown function> + 0x2a601 (0x7ff47c2ee601 in /usr/lib/x86_64-linux-gnu/libc.so.6)
+frame #24: __libc_start_main + 0x88 (0x7ff47c2ee718 in /usr/lib/x86_64-linux-gnu/libc.so.6)
+frame #25: _start + 0x25 (0x672c45 in /usr/bin/python3)
+
+W1122 05:41:51.406000 155 torch/distributed/elastic/multiprocessing/api.py:1028] Sending process 166 closing signal SIGTERM
+[W1122 05:41:51.228731235 TCPStore.cpp:106] [c10d] sendBytes failed on SocketImpl(fd=4, addr=[cpu-0.slurm-workers-rx-slurm1.rx-slurm1.svc.cluster.local]:42188, remote=[cpu-1.slurm-workers-rx-slurm1.rx-slurm1.svc.cluster.local]:29511): Broken pipe
+Exception raised from sendBytes at /__w/pytorch/pytorch/torch/csrc/distributed/c10d/Utils.hpp:757 (most recent call first):
+frame #0: c10::Error::Error(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x9d (0x7ff464dc053d in /usr/local/lib/python3.14/dist-packages/torch/lib/libc10.so)
+frame #1: c10::DistError::DistError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x7ff464dc1512 in /usr/local/lib/python3.14/dist-packages/torch/lib/libc10.so)
+frame #2: c10::DistNetworkError::DistNetworkError(c10::SourceLocation, std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >) + 0x72 (0x7ff464dc19d2 in /usr/local/lib/python3.14/dist-packages/torch/lib/libc10.so)
+frame #3: <unknown function> + 0x6a21512 (0x7ff46b86f512 in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #4: <unknown function> + 0x6a225c1 (0x7ff46b8705c1 in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #5: <unknown function> + 0x6a2276d (0x7ff46b87076d in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #6: c10d::TCPStore::doWait(c10::ArrayRef<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >, std::chrono::duration<long, std::ratio<1l, 1000l> >) + 0xa0 (0x7ff46b86a960 in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #7: c10d::TCPStore::doGet(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x2a (0x7ff46b86b12a in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #8: c10d::TCPStore::get(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) + 0x8e (0x7ff46b86b23e in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_cpu.so)
+frame #9: <unknown function> + 0xefba21 (0x7ff47ac69a21 in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_python.so)
+frame #10: <unknown function> + 0x3e9672 (0x7ff47a157672 in /usr/local/lib/python3.14/dist-packages/torch/lib/libtorch_python.so)
+frame #11: /usr/bin/python3() [0x5edd80]
+frame #12: _PyEval_EvalFrameDefault + 0x47ec (0x5515bc in /usr/bin/python3)
+frame #13: /usr/bin/python3() [0x536aaf]
+frame #14: /usr/bin/python3() [0x63705a]
+frame #15: /usr/bin/python3() [0x5a5883]
+frame #16: _PyEval_EvalFrameDefault + 0x47ec (0x5515bc in /usr/bin/python3)
+frame #17: PyEval_EvalCode + 0x106 (0x547ee6 in /usr/bin/python3)
+frame #18: /usr/bin/python3() [0x6cab01]
+frame #19: /usr/bin/python3() [0x6c76c1]
+frame #20: /usr/bin/python3() [0x6c6d6b]
+frame #21: /usr/bin/python3() [0x6c6839]
+frame #22: Py_RunMain + 0x349 (0x6c44e9 in /usr/bin/python3)
+frame #23: Py_BytesMain + 0x34 (0x673874 in /usr/bin/python3)
+frame #24: <unknown function> + 0x2a601 (0x7ff47c2ee601 in /usr/lib/x86_64-linux-gnu/libc.so.6)
+frame #25: __libc_start_main + 0x88 (0x7ff47c2ee718 in /usr/lib/x86_64-linux-gnu/libc.so.6)
+frame #26: _start + 0x25 (0x672c45 in /usr/bin/python3)
+
+W1122 05:41:51.426000 155 torch/distributed/elastic/rendezvous/dynamic_rendezvous.py:1314] The node 'cpu-0.slurm-workers-rx-slurm1.rx-slurm1.svc.cluster.local_155_0' has failed to shutdown the rendezvous 'none' due to an error of type RendezvousConnectionError.
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/elastic/rendezvous/c10d_rendezvous_backend.py", line 114, in _call_store
+    return getattr(self._store, store_op)(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+torch.distributed.DistNetworkError: Failed to recv, got 0 bytes. Connection was likely closed. Did the remote server shutdown or crash?
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/usr/local/bin/torchrun", line 8, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/elastic/multiprocessing/errors/__init__.py", line 384, in wrapper
+    result = f(*args, **kwargs)
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/run.py", line 1138, in main
+    run(args)
+    ~~~^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/run.py", line 1129, in run
+    elastic_launch(
+    ~~~~~~~~~~~~~~~
+        config=config,
+        ~~~~~~~~~~~~~~
+        entrypoint=cmd,
+        ~~~~~~~~~~~~~~~
+    )(*cmd_args)
+    ~^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/launcher/api.py", line 197, in __call__
+    return launch_agent(
+        self._config,
+    ...<2 lines>...
+        health_check_server=self._health_check_server,
+    )
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/launcher/api.py", line 377, in launch_agent
+    result = agent.run()
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/elastic/metrics/api.py", line 134, in wrapper
+    result = f(*args, **kwargs)
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/elastic/agent/server/api.py", line 744, in run
+    result = self._invoke_run(role)
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/elastic/agent/server/api.py", line 958, in _invoke_run
+    num_nodes_waiting = rdzv_handler.num_nodes_waiting()
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/elastic/rendezvous/dynamic_rendezvous.py", line 1285, in num_nodes_waiting
+    self._state_holder.sync()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/elastic/rendezvous/dynamic_rendezvous.py", line 442, in sync
+    get_response = self._backend.get_state()
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/elastic/rendezvous/c10d_rendezvous_backend.py", line 75, in get_state
+    base64_state: bytes = self._call_store("get", self._key)
+                          ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/elastic/rendezvous/c10d_rendezvous_backend.py", line 116, in _call_store
+    raise RendezvousConnectionError(
+        "The connection to the C10d store has failed. See inner exception for details."
+    ) from exc
+torch.distributed.elastic.rendezvous.api.RendezvousConnectionError: The connection to the C10d store has failed. See inner exception for details.
+srun: error: cpu-1: task 0: Exited with exit code 1
+srun: error: cpu-0: task 1: Exited with exit code 1

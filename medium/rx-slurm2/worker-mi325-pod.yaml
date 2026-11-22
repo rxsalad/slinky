@@ -1,0 +1,639 @@
+# =============================================================================
+# rx-slurm2 的 MI325X worker pod 运行态（kubectl get pod rx-slurm2-worker-mi325-0
+# -o yaml，2026-11-22 导出，630 行。重装后可覆盖刷新）。仅供查看不要 apply。
+# 期望状态见 worker-mi325-nodeset.yaml；配置文件见 conf/。
+#
+# 看点：annotations 的 Multus NAD（8 个 rail-only，带 ns 前缀）、resources 的
+# amd.com/gpu:8 + rdma/fabric（device plugin 交入）、无 CPU/MEM limits
+#（与 B300 worker 相同的全量设计）、spec.nodeSelector gpu-brand=amd。
+# =============================================================================
+apiVersion: v1
+kind: Pod
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/network-status: |-
+      [{
+          "name": "cilium",
+          "interface": "eth0",
+          "ips": [
+              "10.121.1.7"
+          ],
+          "mac": "f6:a1:3c:e8:ef:0a",
+          "default": true,
+          "dns": {},
+          "gateway": [
+              "10.121.1.122"
+          ]
+      },{
+          "name": "default/roce-net-fabric0",
+          "interface": "fabric0",
+          "mac": "52:00:e6:8f:47:44",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric1",
+          "interface": "fabric1",
+          "mac": "52:00:e6:b9:16:be",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric2",
+          "interface": "fabric2",
+          "mac": "e2:9d:73:8f:66:64",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric3",
+          "interface": "fabric3",
+          "mac": "e2:9d:73:8f:67:2c",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric4",
+          "interface": "fabric4",
+          "mac": "52:00:e6:9c:51:16",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric5",
+          "interface": "fabric5",
+          "mac": "7e:8c:09:5e:4f:48",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric6",
+          "interface": "fabric6",
+          "mac": "52:00:e6:b9:16:c6",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric7",
+          "interface": "fabric7",
+          "mac": "52:00:e6:48:4e:3c",
+          "dns": {}
+      }]
+    k8s.v1.cni.cncf.io/networks: default/roce-net-fabric0@fabric0, default/roce-net-fabric1@fabric1,
+      default/roce-net-fabric2@fabric2, default/roce-net-fabric3@fabric3, default/roce-net-fabric4@fabric4,
+      default/roce-net-fabric5@fabric5, default/roce-net-fabric6@fabric6, default/roce-net-fabric7@fabric7
+    kubectl.kubernetes.io/default-container: slurmd
+    meta.helm.sh/release-name: rx-slurm2
+    meta.helm.sh/release-namespace: rx-slurm2
+    slinky.slurm.net/sshd-conf-hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    slinky.slurm.net/sssd-conf-hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    topology.slinky.slurm.net/spec: ""
+  creationTimestamp: "2026-11-22T19:36:15Z"
+  generateName: rx-slurm2-worker-mi325-
+  generation: 1
+  labels:
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/instance: rx-slurm2-worker-mi325
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: slurmd
+    app.kubernetes.io/part-of: slurm
+    app.kubernetes.io/version: "26.05"
+    controller.kubernetes.io/hash: d74f6c9bb
+    helm.sh/chart: slurm-1.2.4
+    nodeset.slinky.slurm.net/pod-hostname: mi325-0
+    nodeset.slinky.slurm.net/pod-index: "0"
+    nodeset.slinky.slurm.net/pod-name: rx-slurm2-worker-mi325-0
+    nodeset.slinky.slurm.net/scaling-mode: StatefulSet
+    slinky.slurm.net/cluster: rx-slurm2
+    topology.kubernetes.io/region: sfo2
+  name: rx-slurm2-worker-mi325-0
+  namespace: rx-slurm2
+  ownerReferences:
+  - apiVersion: slinky.slurm.net/v1beta1
+    blockOwnerDeletion: true
+    controller: true
+    kind: NodeSet
+    name: rx-slurm2-worker-mi325
+    uid: 7009caa2-77eb-4c8f-a7cd-deebc42aa54e
+  resourceVersion: "625126"
+  uid: 159e3908-f66b-402b-937e-d568a10bc3a9
+spec:
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchExpressions:
+          - key: app.kubernetes.io/name
+            operator: In
+            values:
+            - slurmd
+        topologyKey: kubernetes.io/hostname
+  automountServiceAccountToken: false
+  containers:
+  - args:
+    - -Z
+    - --conf-server
+    - rx-slurm2-controller.rx-slurm2:6817
+    - --conf
+    - '''Features=mi325,amd Gres=gpu:mi325x:8'''
+    env:
+    - name: POD_TOPOLOGY
+      valueFrom:
+        fieldRef:
+          apiVersion: v1
+          fieldPath: metadata.annotations['topology.slinky.slurm.net/spec']
+    - name: POD_CPUS
+      value: "0"
+    - name: POD_MEMORY
+      value: "0"
+    image: richardxgf/slurm:mi325x-v1
+    imagePullPolicy: IfNotPresent
+    lifecycle:
+      preStop:
+        exec:
+          command:
+          - /usr/bin/sh
+          - -c
+          - 'scontrol update nodename=$(hostname) state=down reason=''slurm-operator:
+            Pod is terminating''; scontrol update nodename=$(hostname) state=drain
+            reason=''slurm-operator: Pod is terminating'';'
+    livenessProbe:
+      failureThreshold: 6
+      httpGet:
+        path: /livez
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    name: slurmd
+    ports:
+    - containerPort: 6818
+      name: slurmd
+      protocol: TCP
+    readinessProbe:
+      failureThreshold: 3
+      httpGet:
+        path: /readyz
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    resources:
+      limits:
+        amd.com/gpu: "8"
+        rdma/fabric0: "10"
+        rdma/fabric1: "10"
+        rdma/fabric2: "10"
+        rdma/fabric3: "10"
+        rdma/fabric4: "10"
+        rdma/fabric5: "10"
+        rdma/fabric6: "10"
+        rdma/fabric7: "10"
+      requests:
+        amd.com/gpu: "8"
+        rdma/fabric0: "10"
+        rdma/fabric1: "10"
+        rdma/fabric2: "10"
+        rdma/fabric3: "10"
+        rdma/fabric4: "10"
+        rdma/fabric5: "10"
+        rdma/fabric6: "10"
+        rdma/fabric7: "10"
+    securityContext:
+      capabilities:
+        add:
+        - BPF
+        - NET_ADMIN
+        - SYS_ADMIN
+        - SYS_RESOURCE
+        - SYS_NICE
+      privileged: true
+    startupProbe:
+      failureThreshold: 6
+      httpGet:
+        path: /livez
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /shared
+      mountPropagation: HostToContainer
+      name: shared
+    - mountPath: /dev/shm
+      name: shm
+    - mountPath: /etc/slurm
+      name: slurm-etc
+      readOnly: true
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+    - mountPath: /var/spool/slurmd
+      name: slurmd-spool
+  dnsConfig:
+    searches:
+    - slurm-workers-rx-slurm2.rx-slurm2.svc.cluster.local
+  dnsPolicy: ClusterFirst
+  enableServiceLinks: false
+  hostname: mi325-0
+  initContainers:
+  - command:
+    - sh
+    - -c
+    - "#!/usr/bin/env sh\n# SPDX-FileCopyrightText: Copyright (C) SchedMD LLC.\n#
+      SPDX-License-Identifier: Apache-2.0\n\nset -eu\n\nSOCKET=\"${SOCKET:-\"/tmp/logfile.log\"}\"\n\ntrap
+      \"exit 0\" TERM\ntrap \"exit 1\" INT HUP\n\nmkdir -v -p \"$(dirname \"$SOCKET\")\"\nif
+      ! [ -p \"$SOCKET\" ]; then\n\trm -f \"$SOCKET\"\n\tmkfifo -m 777 \"$SOCKET\"\nfi\n\nwhile
+      true; do\n\tcat \"$SOCKET\" || true\n\tsleep 1\ndone\n"
+    env:
+    - name: SOCKET
+      value: /var/log/slurm/slurmd.log
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+    name: logfile
+    resources: {}
+    restartPolicy: Always
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+  nodeName: rs-mi325x8-pool-36cdum
+  nodeSelector:
+    doks.digitalocean.com/gpu-brand: amd
+    kubernetes.io/os: linux
+  preemptionPolicy: PreemptLowerPriority
+  priority: 0
+  restartPolicy: Always
+  schedulerName: default-scheduler
+  securityContext: {}
+  serviceAccount: default
+  serviceAccountName: default
+  subdomain: slurm-workers-rx-slurm2
+  terminationGracePeriodSeconds: 30
+  tolerations:
+  - effect: NoSchedule
+    key: amd.com/gpu
+    operator: Exists
+  - effect: NoExecute
+    key: node.kubernetes.io/not-ready
+    operator: Exists
+    tolerationSeconds: 300
+  - effect: NoExecute
+    key: node.kubernetes.io/unreachable
+    operator: Exists
+    tolerationSeconds: 300
+  volumes:
+  - hostPath:
+      path: /mnt/ds
+      type: Directory
+    name: shared
+  - emptyDir:
+      medium: Memory
+      sizeLimit: 128Gi
+    name: shm
+  - name: slurm-etc
+    projected:
+      defaultMode: 384
+      sources:
+      - secret:
+          items:
+          - key: slurm.key
+            path: slurm.key
+          name: rx-slurm2-auth-slurm
+  - emptyDir:
+      medium: Memory
+    name: slurm-logfile
+  - emptyDir: {}
+    name: slurmd-spool
+status:
+  allocatedResources:
+    amd.com/gpu: "8"
+    rdma/fabric0: "10"
+    rdma/fabric1: "10"
+    rdma/fabric2: "10"
+    rdma/fabric3: "10"
+    rdma/fabric4: "10"
+    rdma/fabric5: "10"
+    rdma/fabric6: "10"
+    rdma/fabric7: "10"
+  conditions:
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T19:36:22Z"
+    status: "True"
+    type: SlurmNodeStateIdle
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T19:36:20Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodReadyToStartContainers
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T19:36:20Z"
+    observedGeneration: 1
+    status: "True"
+    type: Initialized
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T19:36:26Z"
+    observedGeneration: 1
+    status: "True"
+    type: Ready
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T19:36:26Z"
+    observedGeneration: 1
+    status: "True"
+    type: ContainersReady
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T19:36:15Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodScheduled
+  containerStatuses:
+  - allocatedResources:
+      amd.com/gpu: "8"
+      rdma/fabric0: "10"
+      rdma/fabric1: "10"
+      rdma/fabric2: "10"
+      rdma/fabric3: "10"
+      rdma/fabric4: "10"
+      rdma/fabric5: "10"
+      rdma/fabric6: "10"
+      rdma/fabric7: "10"
+    allocatedResourcesStatus:
+    - name: rdma/fabric1
+      resources:
+      - health: Healthy
+        resourceID: "21"
+      - health: Healthy
+        resourceID: "59"
+      - health: Healthy
+        resourceID: "71"
+      - health: Healthy
+        resourceID: "6"
+      - health: Healthy
+        resourceID: "38"
+      - health: Healthy
+        resourceID: "85"
+      - health: Healthy
+        resourceID: "1"
+      - health: Healthy
+        resourceID: "67"
+      - health: Healthy
+        resourceID: "29"
+      - health: Healthy
+        resourceID: "45"
+    - name: rdma/fabric5
+      resources:
+      - health: Healthy
+        resourceID: "55"
+      - health: Healthy
+        resourceID: "15"
+      - health: Healthy
+        resourceID: "50"
+      - health: Healthy
+        resourceID: "7"
+      - health: Healthy
+        resourceID: "9"
+      - health: Healthy
+        resourceID: "80"
+      - health: Healthy
+        resourceID: "45"
+      - health: Healthy
+        resourceID: "89"
+      - health: Healthy
+        resourceID: "4"
+      - health: Healthy
+        resourceID: "25"
+    - name: rdma/fabric7
+      resources:
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "14"
+      - health: Healthy
+        resourceID: "56"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "43"
+      - health: Healthy
+        resourceID: "62"
+      - health: Healthy
+        resourceID: "54"
+      - health: Healthy
+        resourceID: "69"
+      - health: Healthy
+        resourceID: "15"
+      - health: Healthy
+        resourceID: "66"
+    - name: rdma/fabric6
+      resources:
+      - health: Healthy
+        resourceID: "14"
+      - health: Healthy
+        resourceID: "87"
+      - health: Healthy
+        resourceID: "89"
+      - health: Healthy
+        resourceID: "86"
+      - health: Healthy
+        resourceID: "25"
+      - health: Healthy
+        resourceID: "0"
+      - health: Healthy
+        resourceID: "78"
+      - health: Healthy
+        resourceID: "30"
+      - health: Healthy
+        resourceID: "56"
+      - health: Healthy
+        resourceID: "9"
+    - name: rdma/fabric4
+      resources:
+      - health: Healthy
+        resourceID: "73"
+      - health: Healthy
+        resourceID: "66"
+      - health: Healthy
+        resourceID: "46"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "36"
+      - health: Healthy
+        resourceID: "68"
+      - health: Healthy
+        resourceID: "41"
+      - health: Healthy
+        resourceID: "79"
+      - health: Healthy
+        resourceID: "69"
+      - health: Healthy
+        resourceID: "14"
+    - name: rdma/fabric0
+      resources:
+      - health: Healthy
+        resourceID: "94"
+      - health: Healthy
+        resourceID: "43"
+      - health: Healthy
+        resourceID: "87"
+      - health: Healthy
+        resourceID: "39"
+      - health: Healthy
+        resourceID: "88"
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "18"
+      - health: Healthy
+        resourceID: "74"
+      - health: Healthy
+        resourceID: "78"
+      - health: Healthy
+        resourceID: "3"
+    - name: rdma/fabric3
+      resources:
+      - health: Healthy
+        resourceID: "93"
+      - health: Healthy
+        resourceID: "61"
+      - health: Healthy
+        resourceID: "18"
+      - health: Healthy
+        resourceID: "21"
+      - health: Healthy
+        resourceID: "80"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "6"
+      - health: Healthy
+        resourceID: "91"
+      - health: Healthy
+        resourceID: "35"
+      - health: Healthy
+        resourceID: "52"
+    - name: rdma/fabric2
+      resources:
+      - health: Healthy
+        resourceID: "55"
+      - health: Healthy
+        resourceID: "42"
+      - health: Healthy
+        resourceID: "93"
+      - health: Healthy
+        resourceID: "74"
+      - health: Healthy
+        resourceID: "24"
+      - health: Healthy
+        resourceID: "94"
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "92"
+      - health: Healthy
+        resourceID: "10"
+      - health: Healthy
+        resourceID: "56"
+    - name: amd.com/gpu
+      resources:
+      - health: Healthy
+        resourceID: 0000:ab:00.0
+      - health: Healthy
+        resourceID: 0000:b3:00.0
+      - health: Healthy
+        resourceID: 0000:83:00.0
+      - health: Healthy
+        resourceID: 0000:8b:00.0
+      - health: Healthy
+        resourceID: 0000:93:00.0
+      - health: Healthy
+        resourceID: 0000:9b:00.0
+      - health: Healthy
+        resourceID: 0000:bb:00.0
+      - health: Healthy
+        resourceID: 0000:a3:00.0
+    containerID: containerd://f30d6a9fb0386a3b02531546e978a8e918773a747b2eb6fc7005bd48b99b9f94
+    image: docker.io/richardxgf/slurm:mi325x-v1
+    imageID: docker.io/richardxgf/slurm@sha256:2dc6c096d20c3209dec2124612fdb2dcdff36140aa27ab2f73eb15d9e921e31b
+    lastState: {}
+    name: slurmd
+    ready: true
+    resources:
+      limits:
+        amd.com/gpu: "8"
+        rdma/fabric0: "10"
+        rdma/fabric1: "10"
+        rdma/fabric2: "10"
+        rdma/fabric3: "10"
+        rdma/fabric4: "10"
+        rdma/fabric5: "10"
+        rdma/fabric6: "10"
+        rdma/fabric7: "10"
+      requests:
+        amd.com/gpu: "8"
+        rdma/fabric0: "10"
+        rdma/fabric1: "10"
+        rdma/fabric2: "10"
+        rdma/fabric3: "10"
+        rdma/fabric4: "10"
+        rdma/fabric5: "10"
+        rdma/fabric6: "10"
+        rdma/fabric7: "10"
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: "2026-11-22T19:36:20Z"
+    user:
+      linux:
+        gid: 0
+        supplementalGroups:
+        - 0
+        uid: 0
+    volumeMounts:
+    - mountPath: /shared
+      name: shared
+    - mountPath: /dev/shm
+      name: shm
+    - mountPath: /etc/slurm
+      name: slurm-etc
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+    - mountPath: /var/spool/slurmd
+      name: slurmd-spool
+  hostIP: 10.120.0.15
+  hostIPs:
+  - ip: 10.120.0.15
+  initContainerStatuses:
+  - containerID: containerd://336bafe6bba4df7cb12c34e9dce9bed80b1039f4bd3d6aaa4bc69b1efddc7034
+    image: docker.io/library/alpine:latest
+    imageID: docker.io/library/alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    lastState: {}
+    name: logfile
+    ready: true
+    resources: {}
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: "2026-11-22T19:36:20Z"
+    user:
+      linux:
+        gid: 0
+        supplementalGroups:
+        - 0
+        - 1
+        - 2
+        - 3
+        - 4
+        - 6
+        - 10
+        - 11
+        - 20
+        - 26
+        - 27
+        uid: 0
+    volumeMounts:
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+  observedGeneration: 1
+  phase: Running
+  podIP: 10.121.1.7
+  podIPs:
+  - ip: 10.121.1.7
+  qosClass: BestEffort
+  resources: {}
+  startTime: "2026-11-22T19:36:15Z"

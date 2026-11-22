@@ -1,0 +1,8 @@
+nodes: mi325-0 b300-0 
+[Gloo] Rank 0 is connected to 1 peer ranks. Expected number of connected peer ranks is : 1
+cross-node CPU gloo allreduce 1 GiB x 5 iters:
+  time/iter: 1573.7 ms
+  algbw: 0.64 GiB/s
+  busbw:  0.64 GiB/s
+[rank 0] node=mi325-0 sample=96.0
+[rank 1] node=b300-0 sample=96.0

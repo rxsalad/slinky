@@ -1,0 +1,17 @@
+# 验证 MariaDB：临时客户端 pod 通过 Service mariadb 以 slurm 用户登录，检查库、参数并做一次建表/插入/查询/删表
+# 用法：kubectl apply -f medium/mariadb-test.yaml ；kubectl -n mariadb logs mariadb-client-test ；kubectl delete -f medium/mariadb-test.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mariadb-client-test
+  namespace: mariadb
+spec:
+  restartPolicy: Never
+  containers:
+  - name: c
+    image: docker.io/library/mariadb:11.8
+    env:
+    - name: MYSQL_PWD
+      valueFrom:
+        secretKeyRef: {name: mariadb-password, key: password}
+    command: ["sh", "-c", "mariadb -h mariadb -u slurm slurm_acct_db -e 'SELECT CURRENT_USER() AS who; SHOW DATABASES; SHOW VARIABLES WHERE Variable_name IN (\"innodb_buffer_pool_size\",\"innodb_log_file_size\",\"max_allowed_packet\",\"version\"); CREATE TABLE t(i INT) ENGINE=InnoDB; INSERT INTO t VALUES (1); SELECT COUNT(*) AS rows_ok FROM t; DROP TABLE t;'"]

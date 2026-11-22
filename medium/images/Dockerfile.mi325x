@@ -1,0 +1,52 @@
+# =============================================================================
+# richardxgf/slurm:mi325x-v1 —— GPU 集群（第 8 章）MI325X NodeSet 的 slurmd 镜像
+# 目标：跑 PyTorch（ROCm）+ 使用 RDMA（RCCL over IB/RoCE）；amd-smi 暂不要求
+#
+# 策略：与 :b300-v1 完全同构（上游 slurmd 底座 + pip torch + apt RDMA 用户态），
+#       唯一差异是 torch 换 ROCm 轮子索引。底座不动 = operator 兼容零风险。
+#
+# Host 状态实测（1.6）：有 amdgpu 内核驱动 6.19.14 + /dev/kfd + renderD128-135，
+# 没有 ROCm 用户态——AMD 侧无运行时注入机制（concepts.md 第 6 条），用户态进镜像。
+#
+# 版本选择：MI325X（gfx942）需要 ROCm ≥7.0；torch rocm7.0 索引的轮子实测存在
+#（2.10.0+rocm7.0-cp314）。注意 pip 多 index 选版本号最高的——torch 必须单独用
+# --index-url 装（不与 pypi 混装），否则装成 CUDA 版。
+# =============================================================================
+FROM ghcr.io/slinkyproject/slurmd:26.05-ubuntu26.04
+
+USER root
+
+# ---- 基线：排障工具 + 编译器/MPI 头 + RDMA 用户态（与 :b300-v1 相同）----
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      iproute2 curl dnsutils ca-certificates \
+      build-essential libopenmpi-dev \
+      libibverbs-dev rdma-core ibverbs-utils infiniband-diags perftest \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- Python 栈：ROCm 版 PyTorch + numpy + mpi4py ----
+# torch 轮子自带 ROCm 运行时 + RCCL；单独用 --index-url 装（不与 pypi 混装！）
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --break-system-packages --no-cache-dir \
+      torch --index-url https://download.pytorch.org/whl/rocm7.0 \
+    && pip3 install --break-system-packages --no-cache-dir \
+      numpy mpi4py
+
+# ---- 验证层（无 GPU 环境可跑的部分）----
+# 版本含 +rocm（防装成 CUDA 版）。arch list 在 ROCm 版上依赖 HSA 探测 GPU，
+# 构建机无 AMD GPU → 返回空列表（与 NVIDIA 版行为不同，后者不依赖 GPU）。
+# gfx942 支持移到部署后验证：MI325X 节点上 torch.cuda.get_arch_list() 应含 gfx942。
+RUN python3 -c "import torch; v=torch.__version__; print('torch', v); \
+      assert '+rocm' in v, f'not ROCm build: {v}'" \
+    && command -v ibv_devinfo ibstat ib_write_bw mpirun \
+    && python3 -c "from mpi4py import MPI; print('mpi4py ok')"
+
+# GPU 诊断：暂不装 amd-smi / rocminfo（宿主机没有 ROCm，apt 源只出 noble 24.04
+# 版装不进 ubuntu 26.04 底座）；torch.cuda 内部用 HSA API 探测 GPU（hip 运行时自带），
+# 不依赖 rocminfo。需要 CLI 工具时再选：a) 多阶段 COPY /opt/rocm 从官方镜像取，
+# b) 等 radeon 源出 resolute 26.04 版，c) 自编 libamdsmi。见 DO 官方配方 docker/slurmd-rocm。
+#
+# RCCL 调优提示（用 RDMA 时在 sbatch/values 里设，不烘进镜像）：
+#   RCCL 认 NCCL_ 前缀环境变量（NCCL_IB_HCA 等，API 兼容）
+#   设备文件（/dev/kfd、/dev/dri/renderD*）由 device plugin 在 pod 创建时交入
+# =============================================================================

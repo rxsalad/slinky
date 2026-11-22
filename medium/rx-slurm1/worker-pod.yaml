@@ -1,0 +1,369 @@
+# =============================================================================
+# rx-slurm1 的 worker pod 运行态（kubectl get pod rx-slurm1-worker-cpu-0 -o yaml，
+# 2026-11-22 导出，重装后可覆盖刷新）。仅供查看，不要 apply——运行态含 status、
+# 资源分配等 operator 管理的字段。pod 的 ownerReference 直接指向 NodeSet CR
+# （没有 StatefulSet 对象，6.7）；自愈由 operator 完成。
+# 期望状态的存档见同目录 worker-nodeset.yaml；配置文件见 conf/。
+#
+# 看点：metadata.name vs spec.hostname: cpu-0（两套名字，6.6）、
+# env 的 POD_CPUS/POD_MEMORY（9.5 的资源传递链）、nodeName（实际落点=power 节点）、
+# nodeSelector workload=slurm-cpu-worker + toleration（power-only 设计，6.1）、
+# tolerations、status.pod IP（6.5 排障用，随重建变化）。
+# =============================================================================
+apiVersion: v1
+kind: Pod
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/network-status: |-
+      [{
+          "name": "cilium",
+          "interface": "eth0",
+          "ips": [
+              "10.121.2.167"
+          ],
+          "mac": "be:c4:eb:47:09:3c",
+          "default": true,
+          "dns": {},
+          "gateway": [
+              "10.121.2.250"
+          ]
+      }]
+    kubectl.kubernetes.io/default-container: slurmd
+    meta.helm.sh/release-name: rx-slurm1
+    meta.helm.sh/release-namespace: rx-slurm1
+    slinky.slurm.net/sshd-conf-hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    slinky.slurm.net/sssd-conf-hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    topology.slinky.slurm.net/spec: ""
+  creationTimestamp: "2026-11-22T05:17:36Z"
+  generateName: rx-slurm1-worker-cpu-
+  generation: 1
+  labels:
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/instance: rx-slurm1-worker-cpu
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: slurmd
+    app.kubernetes.io/part-of: slurm
+    app.kubernetes.io/version: "26.05"
+    controller.kubernetes.io/hash: 765fcf77f7
+    helm.sh/chart: slurm-1.2.4
+    nodeset.slinky.slurm.net/pod-hostname: cpu-0
+    nodeset.slinky.slurm.net/pod-index: "0"
+    nodeset.slinky.slurm.net/pod-name: rx-slurm1-worker-cpu-0
+    nodeset.slinky.slurm.net/scaling-mode: StatefulSet
+    slinky.slurm.net/cluster: rx-slurm1
+    topology.kubernetes.io/region: sfo2
+  name: rx-slurm1-worker-cpu-0
+  namespace: rx-slurm1
+  ownerReferences:
+  - apiVersion: slinky.slurm.net/v1beta1
+    blockOwnerDeletion: true
+    controller: true
+    kind: NodeSet
+    name: rx-slurm1-worker-cpu
+    uid: 09ea25c4-5e57-4598-83b2-575e9ac80162
+  resourceVersion: "286430"
+  uid: dbf22f7e-2ccb-413d-9681-4912aad10005
+spec:
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchExpressions:
+          - key: app.kubernetes.io/name
+            operator: In
+            values:
+            - slurmd
+        topologyKey: kubernetes.io/hostname
+  automountServiceAccountToken: false
+  containers:
+  - args:
+    - -Z
+    - --conf-server
+    - rx-slurm1-controller.rx-slurm1:6817
+    - --conf
+    - '''Features=cpu,cpu'''
+    env:
+    - name: POD_TOPOLOGY
+      valueFrom:
+        fieldRef:
+          apiVersion: v1
+          fieldPath: metadata.annotations['topology.slinky.slurm.net/spec']
+    - name: POD_CPUS
+      value: "4"
+    - name: POD_MEMORY
+      value: "12288"
+    image: richardxgf/slurm:cpu-v2
+    imagePullPolicy: IfNotPresent
+    lifecycle:
+      preStop:
+        exec:
+          command:
+          - /usr/bin/sh
+          - -c
+          - 'scontrol update nodename=$(hostname) state=down reason=''slurm-operator:
+            Pod is terminating''; scontrol update nodename=$(hostname) state=drain
+            reason=''slurm-operator: Pod is terminating'';'
+    livenessProbe:
+      failureThreshold: 6
+      httpGet:
+        path: /livez
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    name: slurmd
+    ports:
+    - containerPort: 6818
+      name: slurmd
+      protocol: TCP
+    readinessProbe:
+      failureThreshold: 3
+      httpGet:
+        path: /readyz
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    resources:
+      limits:
+        cpu: "4"
+        memory: 12Gi
+      requests:
+        cpu: "4"
+        memory: 12Gi
+    securityContext:
+      capabilities:
+        add:
+        - BPF
+        - NET_ADMIN
+        - SYS_ADMIN
+        - SYS_RESOURCE
+        - SYS_NICE
+      privileged: true
+    startupProbe:
+      failureThreshold: 6
+      httpGet:
+        path: /livez
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /shared
+      mountPropagation: HostToContainer
+      name: shared
+    - mountPath: /dev/shm
+      name: shm
+    - mountPath: /etc/slurm
+      name: slurm-etc
+      readOnly: true
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+    - mountPath: /var/spool/slurmd
+      name: slurmd-spool
+  dnsConfig:
+    searches:
+    - slurm-workers-rx-slurm1.rx-slurm1.svc.cluster.local
+  dnsPolicy: ClusterFirst
+  enableServiceLinks: false
+  hostname: cpu-0
+  initContainers:
+  - command:
+    - sh
+    - -c
+    - "#!/usr/bin/env sh\n# SPDX-FileCopyrightText: Copyright (C) SchedMD LLC.\n#
+      SPDX-License-Identifier: Apache-2.0\n\nset -eu\n\nSOCKET=\"${SOCKET:-\"/tmp/logfile.log\"}\"\n\ntrap
+      \"exit 0\" TERM\ntrap \"exit 1\" INT HUP\n\nmkdir -v -p \"$(dirname \"$SOCKET\")\"\nif
+      ! [ -p \"$SOCKET\" ]; then\n\trm -f \"$SOCKET\"\n\tmkfifo -m 777 \"$SOCKET\"\nfi\n\nwhile
+      true; do\n\tcat \"$SOCKET\" || true\n\tsleep 1\ndone\n"
+    env:
+    - name: SOCKET
+      value: /var/log/slurm/slurmd.log
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+    name: logfile
+    resources: {}
+    restartPolicy: Always
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+  nodeName: rs-power-cpu-pool-3677pw
+  nodeSelector:
+    kubernetes.io/os: linux
+    workload: slurm-cpu-worker
+  preemptionPolicy: PreemptLowerPriority
+  priority: 0
+  restartPolicy: Always
+  schedulerName: default-scheduler
+  securityContext: {}
+  serviceAccount: default
+  serviceAccountName: default
+  subdomain: slurm-workers-rx-slurm1
+  terminationGracePeriodSeconds: 30
+  tolerations:
+  - effect: NoSchedule
+    key: workload
+    operator: Equal
+    value: slurm-cpu-worker
+  - effect: NoExecute
+    key: node.kubernetes.io/not-ready
+    operator: Exists
+    tolerationSeconds: 300
+  - effect: NoExecute
+    key: node.kubernetes.io/unreachable
+    operator: Exists
+    tolerationSeconds: 300
+  volumes:
+  - hostPath:
+      path: /mnt/ds
+      type: Directory
+    name: shared
+  - emptyDir:
+      medium: Memory
+      sizeLimit: 4Gi
+    name: shm
+  - name: slurm-etc
+    projected:
+      defaultMode: 384
+      sources:
+      - secret:
+          items:
+          - key: slurm.key
+            path: slurm.key
+          name: rx-slurm1-auth-slurm
+  - emptyDir:
+      medium: Memory
+    name: slurm-logfile
+  - emptyDir: {}
+    name: slurmd-spool
+status:
+  allocatedResources:
+    cpu: "4"
+    memory: 12Gi
+  conditions:
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T05:17:37Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodReadyToStartContainers
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T05:17:37Z"
+    observedGeneration: 1
+    status: "True"
+    type: Initialized
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T05:18:06Z"
+    observedGeneration: 1
+    status: "True"
+    type: Ready
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T05:18:06Z"
+    observedGeneration: 1
+    status: "True"
+    type: ContainersReady
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T05:17:36Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodScheduled
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-22T05:18:39Z"
+    status: "True"
+    type: SlurmNodeStateIdle
+  containerStatuses:
+  - allocatedResources:
+      cpu: "4"
+      memory: 12Gi
+    containerID: containerd://a8236ccd56a6b1c852ee28067883e9107613230ce5aa23369ec263cac946e9c2
+    image: docker.io/richardxgf/slurm:cpu
+    imageID: docker.io/richardxgf/slurm@sha256:553cc0ef31183be999d4589cab6aab789f23cfc87d12eb88a9d3fbe5b13d6b0a
+    lastState: {}
+    name: slurmd
+    ready: true
+    resources:
+      limits:
+        cpu: "4"
+        memory: 12Gi
+      requests:
+        cpu: "4"
+        memory: 12Gi
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: "2026-11-22T05:17:37Z"
+    user:
+      linux:
+        gid: 0
+        supplementalGroups:
+        - 0
+        uid: 0
+    volumeMounts:
+    - mountPath: /shared
+      name: shared
+    - mountPath: /dev/shm
+      name: shm
+    - mountPath: /etc/slurm
+      name: slurm-etc
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+    - mountPath: /var/spool/slurmd
+      name: slurmd-spool
+  hostIP: 10.120.0.3
+  hostIPs:
+  - ip: 10.120.0.3
+  initContainerStatuses:
+  - containerID: containerd://4c6b83c223dfd2a21d5f8b41ce9df0bb6ad45c3d07d4e834cba02d692576f2ed
+    image: docker.io/library/alpine:latest
+    imageID: docker.io/library/alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+    lastState: {}
+    name: logfile
+    ready: true
+    resources: {}
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: "2026-11-22T05:17:37Z"
+    user:
+      linux:
+        gid: 0
+        supplementalGroups:
+        - 0
+        - 1
+        - 2
+        - 3
+        - 4
+        - 6
+        - 10
+        - 11
+        - 20
+        - 26
+        - 27
+        uid: 0
+    volumeMounts:
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+  observedGeneration: 1
+  phase: Running
+  podIP: 10.121.2.167
+  podIPs:
+  - ip: 10.121.2.167
+  qosClass: Burstable
+  resources:
+    limits:
+      cpu: "4"
+      memory: 12Gi
+    requests:
+      cpu: 3996m
+      memory: 12Gi
+  startTime: "2026-11-22T05:17:36Z"

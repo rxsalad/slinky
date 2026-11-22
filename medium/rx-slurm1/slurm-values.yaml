@@ -1,0 +1,108 @@
+# =============================================================================
+# CPU Slurm 集群 rx-slurm1 的 Helm values（chart: slurm 1.2.4）
+# 第一个 Slurm 集群：纯 CPU（power 池 2 节点），验证 operator 层的完整链路，
+# 为 GPU 集群（medium/slurm-values.yaml，第 6 章）探路。
+#
+# 命名约定（"每集群一 ns"）：release/clusterName/namespace 都用 rx-slurm1。
+# 用法：
+#   helm install rx-slurm1 oci://ghcr.io/slinkyproject/charts/slurm \
+#     --version 1.2.4 --namespace rx-slurm1 --create-namespace \
+#     -f medium/rx-slurm1/slurm-values.yaml
+# 前置条件（medium.md 5.2）：Secret mariadb-password 复制进 rx-slurm1 ns。
+#
+# 与 GPU 集群 values（medium/slurm-values.yaml）的差异：
+#   - 只有一个 NodeSet（cpu，power 池），无 GPU/RDMA/gres.conf
+#   - 无 SSH overlay（login Service 为 ClusterIP，kubectl exec 访问；
+#     需要公网入口时可叠 medium/slurm-values-ssh.yaml，但 CM slurm-ssh-keys
+#     要复制进 rx-slurm1 ns）
+# =============================================================================
+
+clusterName: rx-slurm1                   # 记账库里的集群名，与 release/ns 同名；务必全局唯一
+
+# ---- 控制器 slurmctld -----------------------------------------------------------
+controller:
+  slurmctld:
+    image: {repository: ghcr.io/slinkyproject/slurmctld, tag: 26.05-ubuntu26.04}    # 上游缺省
+  reconfigure:
+    image: {repository: ghcr.io/slinkyproject/slurmctld, tag: 26.05-ubuntu26.04}    # 缺省
+  logfile:
+    image: {repository: docker.io/library/alpine, tag: latest}                      # 缺省（tag 未固定）
+  extraConfMap:
+    ReturnToService: "2"                  # 节点临时失联后自动恢复（无 GPU，无需 GresTypes）
+
+# ---- REST API -------------------------------------------------------------------
+restapi:
+  slurmrestd:
+    image: {repository: ghcr.io/slinkyproject/slurmrestd, tag: 26.05-ubuntu26.04}   # 缺省
+
+# ---- 记账：指向第 3 章的共享 MariaDB（跨 ns 引用）------------------------------------
+accounting:
+  enabled: true
+  slurmdbd:
+    image: {repository: ghcr.io/slinkyproject/slurmdbd, tag: 26.05-ubuntu26.04}     # 缺省
+  storageConfig:                         # host 用 FQDN（数据库在 mariadb ns，本集群在 rx-slurm1 ns）
+    host: mariadb.mariadb.svc
+    port: 3306
+    database: slurm_acct_db
+    username: slurm
+    passwordKeyRef: {name: mariadb-password, key: password}   # 前置条件：复制进 rx-slurm1 ns（5.2）
+
+# ---- 登录节点 ---------------------------------------------------------------------
+loginsets:
+  rx-slurm1:                             # LoginSet 名，Service 名 rx-slurm1-login-rx-slurm1
+    enabled: true
+    replicas: 1
+    login:
+      image: {repository: richardxgf/slurm, tag: login-cpu-v1}   # 第 5 章自建（版本 tag）：上游 login 26.05 + 排障工具 + pip
+      volumeMounts:
+        - {name: shared, mountPath: /shared, mountPropagation: HostToContainer}   # 第 2 章的 /mnt/ds
+    initconf:
+      image: {repository: docker.io/library/alpine, tag: latest}                  # 缺省（tag 未固定）
+    podSpec:
+      volumes:
+        - name: shared
+          hostPath: {path: /mnt/ds, type: Directory}
+    service:
+      spec:
+        type: ClusterIP                   # 不开公网入口（kubectl exec 访问；要 SSH 见文件头的 overlay 说明）
+
+# ---- 计算节点：CPU NodeSet（power 池的 2 个预留节点）----------------------------------
+nodesets:
+  cpu:                                   # Slurm 节点名 cpu-0、cpu-1（与节点名规则一致）
+    enabled: true
+    replicas: 2                          # = power 池节点数（1.4 预留池，只用 power——
+                                         # 跨池设计曾实测过，因 INVALID_REG 隐患回退，7.4 ③）
+    slurmd:
+      image: {repository: richardxgf/slurm, tag: cpu-v2}   # 第 5 章自建（版本 tag 方案：迭代推 vN 并改这里，
+                                      # 字符串变化触发 operator 自动滚动，7.4 ②）：上游 slurmd 26.05 + pip/torch-cpu/numpy/mpi4py + 编译器
+      resources:                         # 节点可分配约 7.89 核 / 13.3GiB（1.5），pod 限 4 核 / 12GiB 留余量
+        requests: {cpu: "4", memory: 12Gi}
+        limits:   {cpu: "4", memory: 12Gi}
+      volumeMounts:
+        - {name: shared, mountPath: /shared, mountPropagation: HostToContainer}
+        - {name: shm, mountPath: /dev/shm}
+    logfile:
+      image: {repository: docker.io/library/alpine, tag: latest}                    # 缺省（tag 未固定）
+    extraConfMap:
+      Features: "cpu"                    # 无 Gres（纯 CPU）；用户 --constraint=cpu 或 -p cpu
+    partition:
+      enabled: true                      # 创建分区 cpu
+      configMap: {State: UP, MaxTime: UNLIMITED}
+    podSpec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        workload: slurm-cpu-worker       # 1.4 预留池的 label（只用 power）
+      tolerations:
+        - {key: workload, operator: Equal, value: slurm-cpu-worker, effect: NoSchedule}   # 容忍预留污点
+      volumes:
+        - name: shared
+          hostPath: {path: /mnt/ds, type: Directory}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 4Gi}
+
+# ---- 分区 -------------------------------------------------------------------------
+partitions:
+  all:
+    enabled: true
+    nodesets: [ALL]
+    configMap: {Default: "YES", MaxTime: UNLIMITED}

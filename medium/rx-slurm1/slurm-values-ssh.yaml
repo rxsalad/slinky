@@ -1,0 +1,40 @@
+# =============================================================================
+# rx-slurm1 的 SSH 访问 overlay（LB + 手动公钥 CM）
+#
+# 用法：基础 values 之上叠加（顺序重要，后面的文件覆盖前面的）：
+#   helm install rx-slurm1 oci://ghcr.io/slinkyproject/charts/slurm \
+#     --version 1.2.4 --namespace rx-slurm1 --create-namespace \
+#     -f medium/rx-slurm1/slurm-values.yaml -f medium/rx-slurm1/slurm-values-ssh.yaml
+# 不加本文件 = 无公网入口（ClusterIP，只能 kubectl exec）。
+#
+# 前置条件（medium.md 5.2）：
+#   ① CM slurm-ssh-keys 已复制进 rx-slurm1 ns（operator 的 authorized_keys 路径被占用，
+#     手动 CM 挂 authorized_keys2——机制见 6.1 的 subPath 讲解）
+#   ② 下面 loadBalancerSourceRanges 填 nuc 出口 IP（curl -s ifconfig.me）；
+#      K8S 标准字段，DOKS 转成 LB 自身防火墙 allow 规则，与 LB 原子创建
+#
+# 注意 Helm 合并语义：map 深度合并、list 整体替换——所以 volumeMounts/volumes
+# 把基础的 shared 挂载完整重写了一遍，不是只写新增项。
+# =============================================================================
+
+loginsets:
+  rx-slurm1:
+    login:
+      volumeMounts:                     # 整体替换基础 values 的同名 list，shared 必须重写
+        - {name: shared, mountPath: /shared, mountPropagation: HostToContainer}
+        - {name: ssh-keys, mountPath: /root/.ssh/authorized_keys2, subPath: authorized_keys}
+      extraSshdConfig: |
+        AuthorizedKeysFile /root/.ssh/authorized_keys /root/.ssh/authorized_keys2
+        ClientAliveInterval 60          # 云 LB 约 600 秒掐空闲连接，保持会话
+        ClientAliveCountMax 3
+    podSpec:
+      volumes:                           # 整体替换基础 values 的同名 list，shared 必须重写
+        - name: shared
+          hostPath: {path: /mnt/ds, type: Directory}
+        - name: ssh-keys
+          configMap: {name: slurm-ssh-keys, defaultMode: 384}   # 0600；本 ns 的复制件（5.2 ①）
+    service:
+      spec:
+        type: LoadBalancer              # 基础是 ClusterIP；本 overlay 打开公网入口
+        loadBalancerSourceRanges:       # LB 级防火墙（K8S 标准字段）
+          - "67.188.223.102/32"          # 部署前替换；IP 变化时改这里 upgrade

@@ -1,0 +1,114 @@
+# =============================================================================
+# rx-slurm1 的 NodeSet CR 运行态（kubectl get nodeset rx-slurm1-worker-cpu -o yaml，
+# 2026-11-22 部署后导出，重装后可覆盖刷新）。worker pod 的"Deployment 等价物"——
+# ownerReference 直接指向它，命名空间里没有 StatefulSet 对象（6.7；"StatefulSet 模式"
+# 只是编号语义）。仅供查看，不要 apply：CR 由 Helm 渲染、operator 持续调谐，
+# 手工改会被覆盖（改配置走 values + helm upgrade）。
+#
+# 看点：spec.scalingMode（StatefulSet=编号语义）、replicas: 2（power 池）、
+# k8sNodeSelector: workload=slurm-cpu-worker、toleration 预留污点、
+# slurmd 镜像 richardxgf/slurm:cpu-v2（5.5）。
+# =============================================================================
+apiVersion: slinky.slurm.net/v1beta1
+kind: NodeSet
+metadata:
+  annotations:
+    meta.helm.sh/release-name: rx-slurm1
+    meta.helm.sh/release-namespace: rx-slurm1
+  creationTimestamp: "2026-11-22T05:17:36Z"
+  generation: 1
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: slurm
+    app.kubernetes.io/version: "26.05"
+    helm.sh/chart: slurm-1.2.4
+  name: rx-slurm1-worker-cpu
+  namespace: rx-slurm1
+  resourceVersion: "286429"
+  uid: 09ea25c4-5e57-4598-83b2-575e9ac80162
+spec:
+  controllerRef:
+    name: rx-slurm1
+  extraConf: Features=cpu
+  logfile:
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+    resources: {}
+  ordinalPadding: 0
+  oversubscribeNode: false
+  partition:
+    config: MaxTime=UNLIMITED State=UP
+    enabled: true
+  pinToNode: false
+  pruneSlurmNodeRecords: Never
+  replicas: 2
+  revisionHistoryLimit: 0
+  scalingMode: StatefulSet
+  slurmd:
+    args: []
+    env: []
+    image: richardxgf/slurm:cpu-v2
+    imagePullPolicy: IfNotPresent
+    lifecycle: {}
+    resources:
+      limits:
+        cpu: "4"
+        memory: 12Gi
+      requests:
+        cpu: "4"
+        memory: 12Gi
+    volumeMounts:
+    - mountPath: /shared
+      mountPropagation: HostToContainer
+      name: shared
+    - mountPath: /dev/shm
+      name: shm
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: slurm
+        app.kubernetes.io/version: "26.05"
+        helm.sh/chart: slurm-1.2.4
+    spec:
+      affinity: {}
+      hostname: cpu-
+      imagePullSecrets: null
+      initContainers: []
+      nodeSelector:
+        kubernetes.io/os: linux
+        workload: slurm-cpu-worker
+      priorityClassName: ""
+      resources: {}
+      tolerations:
+      - effect: NoSchedule
+        key: workload
+        operator: Equal
+        value: slurm-cpu-worker
+      volumes:
+      - hostPath:
+          path: /mnt/ds
+          type: Directory
+        name: shared
+      - emptyDir:
+          medium: Memory
+          sizeLimit: 4Gi
+        name: shm
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 25%
+    scheduledUpdate:
+      duration: 30m
+    type: RollingUpdate
+  workloadDisruptionProtection: true
+status:
+  availableReplicas: 2
+  collisionCount: 0
+  desired: 2
+  nodeSetHash: 765fcf77f7
+  observedGeneration: 1
+  readyReplicas: 2
+  replicas: 2
+  selector: app.kubernetes.io/instance=rx-slurm1-worker-cpu,app.kubernetes.io/name=slurmd
+  slurmIdle: 2
+  updatedReplicas: 2

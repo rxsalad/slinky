@@ -1,0 +1,5 @@
+nodes: cpu-1 cpu-0 
+[rank 1] node=cpu-0 sample=96.0000
+mpi4py allreduce: 1.00 GiB x 5 iters, ranks: 2
+time/iter: 7785.9 ms, algbw: 0.13 GiB/s, busbw: 0.13 GiB/s
+[rank 0] node=cpu-1 sample=96.0000

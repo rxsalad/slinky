@@ -1,0 +1,46 @@
+node: b300-0
+gpus: 8
+GPU 0: NVIDIA B300 SXM6 AC (UUID: GPU-d34a5386-e775-d319-244c-309dd9a9bf0e)
+GPU 1: NVIDIA B300 SXM6 AC (UUID: GPU-e8791da6-8caf-cd8a-aa6f-10fe703639bb)
+---
+W1122 19:49:16.600000 1118 torch/multiprocessing/spawn.py:174] Terminating process 1184 via signal SIGTERM
+W1122 19:49:16.601000 1118 torch/multiprocessing/spawn.py:174] Terminating process 1185 via signal SIGTERM
+W1122 19:49:16.602000 1118 torch/multiprocessing/spawn.py:174] Terminating process 1186 via signal SIGTERM
+W1122 19:49:16.602000 1118 torch/multiprocessing/spawn.py:174] Terminating process 1187 via signal SIGTERM
+W1122 19:49:16.603000 1118 torch/multiprocessing/spawn.py:174] Terminating process 1189 via signal SIGTERM
+W1122 19:49:16.604000 1118 torch/multiprocessing/spawn.py:174] Terminating process 1190 via signal SIGTERM
+W1122 19:49:16.605000 1118 torch/multiprocessing/spawn.py:174] Terminating process 1191 via signal SIGTERM
+Traceback (most recent call last):
+  File "/shared/rx-slurm2-test/b300_ar_16g.py", line 37, in <module>
+    mp.spawn(worker, nprocs=8, join=True)
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/multiprocessing/spawn.py", line 349, in spawn
+    return start_processes(fn, args, nprocs, join, daemon, start_method="spawn")
+  File "/usr/local/lib/python3.14/dist-packages/torch/multiprocessing/spawn.py", line 305, in start_processes
+    while not context.join():
+              ~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/multiprocessing/spawn.py", line 220, in join
+    raise ProcessRaisedException(msg, error_index, failed_process.pid)
+torch.multiprocessing.spawn.ProcessRaisedException: 
+
+-- Process 4 terminated with the following error:
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.14/dist-packages/torch/multiprocessing/spawn.py", line 89, in _wrap
+    fn(i, *args)
+    ~~^^^^^^^^^^
+  File "/shared/rx-slurm2-test/b300_ar_16g.py", line 15, in worker
+    dist.init_process_group("nccl", rank=rank, world_size=8)
+    ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/c10d_logger.py", line 83, in wrapper
+    return func(*args, **kwargs)
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/c10d_logger.py", line 97, in wrapper
+    func_return = func(*args, **kwargs)
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/distributed_c10d.py", line 2714, in init_process_group
+    store, rank, world_size = next(rendezvous_iterator)
+                              ~~~~^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/rendezvous.py", line 292, in _env_rendezvous_handler
+    master_addr = _get_env_or_raise("MASTER_ADDR")
+  File "/usr/local/lib/python3.14/dist-packages/torch/distributed/rendezvous.py", line 270, in _get_env_or_raise
+    raise _env_error(env_var)
+ValueError: Error initializing torch.distributed using env:// rendezvous: environment variable MASTER_ADDR expected, but not set
+

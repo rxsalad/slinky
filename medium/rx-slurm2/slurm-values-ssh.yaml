@@ -1,0 +1,27 @@
+# =============================================================================
+# rx-slurm2 的 SSH 访问 overlay（LB + 手动公钥 CM）——与 rx-slurm1 的同构
+#
+# 前置条件（见 8.2）：CM slurm-ssh-keys 已复制进 rx-slurm2 ns
+# =============================================================================
+
+loginsets:
+  rx-slurm2:
+    login:
+      volumeMounts:
+        - {name: shared, mountPath: /shared, mountPropagation: HostToContainer}
+        - {name: ssh-keys, mountPath: /root/.ssh/authorized_keys2, subPath: authorized_keys}
+      extraSshdConfig: |
+        AuthorizedKeysFile /root/.ssh/authorized_keys /root/.ssh/authorized_keys2
+        ClientAliveInterval 60
+        ClientAliveCountMax 3
+    podSpec:
+      volumes:
+        - name: shared
+          hostPath: {path: /mnt/ds, type: Directory}
+        - name: ssh-keys
+          configMap: {name: slurm-ssh-keys, defaultMode: 384}
+    service:
+      spec:
+        type: LoadBalancer
+        loadBalancerSourceRanges:
+          - "67.188.223.102/32"

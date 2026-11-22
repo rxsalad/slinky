@@ -1,0 +1,55 @@
+# =============================================================================
+# richardxgf/slurm:b300-v1 —— GPU 集群（第 8 章）B300 NodeSet 的 slurmd 镜像
+# 目标：跑 PyTorch（CUDA）+ 使用 RDMA（NCCL over IB/RoCE）
+#
+# 底座：上游 slurmd 26.05-ubuntu26.04（与 chart appVersion 绑定，5 章纪律①；
+#       DO 官方配方用的 25.11.5-ubuntu24.04，我们随集群版本用 26.05 系）
+# 构建：docker build -t richardxgf/slurm:b300-v1 -f medium/images/Dockerfile.b300 medium/images/
+#
+# 关键决策（对照 DO-FDE/slinky-on-doks docker/slurmd-cuda 的差异）：
+#   1. PyTorch 走官方 cu130 轮子（模式 A：wheel 自带 cudart + NCCL）——比官方配方的
+#      "apt CUDA 工具包 + 源码编 nccl-tests"（模式 B/C）轻得多；B300 是 Blackwell
+#      Ultra（sm_103），CUDA ≥12.9 才支持，cu130 轮子的 arch list 实测含 sm_103
+#   2. RDMA 用户态全套进镜像：libibverbs + rdma-core + perftest（ib_write_bw）——
+#      NCCL 走 IB verbs 传输的前提（官方配方同样必装）；fabric 设备本身由
+#      rdma/fabric* 资源申请（8.1 values）交进容器
+#   3. 暂不含 Pyxis/Enroot/nsscache（多用户/容器作业，官方配方的进阶件——
+#      单用户验证阶段不需要，需要时按官方配方补）
+#   4. 驱动在宿主机（DOKS 管，580.196.07），libcuda/nvidia-smi 由 NVIDIA 容器
+#      运行时注入，镜像里不装驱动（concepts.md 第 6 条）
+# =============================================================================
+FROM ghcr.io/slinkyproject/slurmd:26.05-ubuntu26.04
+
+USER root
+
+# ---- 排障工具 + 编译器/MPI 头（与 :cpu-v2 相同的基线）+ RDMA 用户态全套 ----
+# ibverbs: NCCL 的 IB 传输直接调用；infiniband-diags 提供 ibstat/ibv_devinfo；
+# perftest 提供 ib_write_bw/ib_read_bw（fabric 级验证，不依赖 PyTorch）
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      iproute2 curl dnsutils ca-certificates \
+      build-essential libopenmpi-dev \
+      libibverbs-dev rdma-core ibverbs-utils infiniband-diags perftest \
+    && rm -rf /var/lib/apt/lists/*
+
+# ---- Python 栈：CUDA 版 PyTorch（轮子自带 cudart + NCCL，无需 apt 装 CUDA 工具包）----
+# Ubuntu 26.04 的 pip 受 PEP 668 保护（--break-system-packages）
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --break-system-packages --no-cache-dir \
+      torch numpy --index-url https://download.pytorch.org/whl/cu130 \
+      --extra-index-url https://pypi.org/simple \
+    && pip3 install --break-system-packages --no-cache-dir mpi4py
+
+# ---- 验证层（无 GPU 环境也能跑的部分）----
+# 实测 torch 2.15.0+cu132 的 arch list 无 sm_103（含 sm_100/120）——但这没问题：
+# B300(sm_103) 与 sm_100 同属主版本 10，CUDA 二进制兼容（sm_100 cubin 直接跑，
+# PTX 还可 JIT）；DO 官方配方自己编 nccl-tests 时才显式 -gencode sm_103 榨原生性能
+RUN python3 -c "import torch; a=torch.cuda.get_arch_list(); print('torch', torch.__version__, a); \
+      assert any(x in ('sm_100','sm_103') for x in a), 'no Blackwell (10x) support!'" \
+    && command -v ibv_devinfo ibstat ib_write_bw mpirun \
+    && python3 -c "from mpi4py import MPI; print('mpi4py ok')"
+
+# NCCL 运行期调优提示（用 RDMA 时在 sbatch/values 里设，不烘进镜像）：
+#   NCCL_IB_HCA=mlx5_0,mlx5_1...    # 用哪些网卡（1.8/1.9 有 fabric0-14 的规则名）
+#   NCCL_IB_GID_INDEX / NCCL_IB_RETRY、NCCL_SOCKET_IFNAME=eth0（带外走 pod 网络）
+#   UCX/NCCL 默认会自动探测 ibverbs 设备，最简情况零配置

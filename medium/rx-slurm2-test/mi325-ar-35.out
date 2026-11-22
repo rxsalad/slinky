@@ -1,0 +1,38 @@
+node: mi325-0  gpus: 8
+---
+W1122 19:51:08.189000 273 torch/multiprocessing/spawn.py:165] Terminating process 339 via signal SIGTERM
+W1122 19:51:08.189000 273 torch/multiprocessing/spawn.py:165] Terminating process 340 via signal SIGTERM
+W1122 19:51:08.190000 273 torch/multiprocessing/spawn.py:165] Terminating process 341 via signal SIGTERM
+W1122 19:51:08.191000 273 torch/multiprocessing/spawn.py:165] Terminating process 342 via signal SIGTERM
+W1122 19:51:08.191000 273 torch/multiprocessing/spawn.py:165] Terminating process 344 via signal SIGTERM
+W1122 19:51:08.192000 273 torch/multiprocessing/spawn.py:165] Terminating process 345 via signal SIGTERM
+W1122 19:51:08.192000 273 torch/multiprocessing/spawn.py:165] Terminating process 346 via signal SIGTERM
+Traceback (most recent call last):
+  File "/shared/rx-slurm2-test/mi325_ar_16g.py", line 35, in <module>
+    mp.spawn(worker, nprocs=8, join=True)
+    ~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/multiprocessing/spawn.py", line 340, in spawn
+    return start_processes(fn, args, nprocs, join, daemon, start_method="spawn")
+  File "/usr/local/lib/python3.14/dist-packages/torch/multiprocessing/spawn.py", line 296, in start_processes
+    while not context.join():
+              ~~~~~~~~~~~~^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/multiprocessing/spawn.py", line 211, in join
+    raise ProcessRaisedException(msg, error_index, failed_process.pid)
+torch.multiprocessing.spawn.ProcessRaisedException: 
+
+-- Process 4 terminated with the following error:
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.14/dist-packages/torch/multiprocessing/spawn.py", line 87, in _wrap
+    fn(i, *args)
+    ~~^^^^^^^^^^
+  File "/shared/rx-slurm2-test/mi325_ar_16g.py", line 12, in worker
+    torch.cuda.set_device(rank)
+    ~~~~~~~~~~~~~~~~~~~~~^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/cuda/__init__.py", line 584, in set_device
+    torch._C._cuda_setDevice(device)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^
+  File "/usr/local/lib/python3.14/dist-packages/torch/cuda/__init__.py", line 424, in _lazy_init
+    torch._C._cuda_init()
+    ~~~~~~~~~~~~~~~~~~~^^
+RuntimeError: No HIP GPUs are available
+

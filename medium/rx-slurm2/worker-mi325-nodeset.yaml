@@ -1,0 +1,132 @@
+# =============================================================================
+# rx-slurm2 的 MI325X NodeSet CR 运行态（kubectl get nodeset
+# rx-slurm2-worker-mi325 -o yaml，2026-11-22 导出，重装后可覆盖刷新）。
+# 仅供查看，不要 apply。
+#
+# 看点：metadata.annotations 的 k8s.v1.cni.cncf.io/networks（8 个 rail-only
+# NAD 带 default/ 前缀）、slurmd.resources 的 amd.com/gpu:8 + 8 个 rdma/fabric、
+# 无 CPU/MEM limits（全量资源设计，8.1）、镜像 richardxgf/slurm:mi325x-v1。
+# =============================================================================
+apiVersion: slinky.slurm.net/v1beta1
+kind: NodeSet
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/networks: default/roce-net-fabric0@fabric0, default/roce-net-fabric1@fabric1,
+      default/roce-net-fabric2@fabric2, default/roce-net-fabric3@fabric3, default/roce-net-fabric4@fabric4,
+      default/roce-net-fabric5@fabric5, default/roce-net-fabric6@fabric6, default/roce-net-fabric7@fabric7
+    meta.helm.sh/release-name: rx-slurm2
+    meta.helm.sh/release-namespace: rx-slurm2
+  creationTimestamp: "2026-11-22T19:12:08Z"
+  generation: 3
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: slurm
+    app.kubernetes.io/version: "26.05"
+    helm.sh/chart: slurm-1.2.4
+  name: rx-slurm2-worker-mi325
+  namespace: rx-slurm2
+  resourceVersion: "621942"
+  uid: 7009caa2-77eb-4c8f-a7cd-deebc42aa54e
+spec:
+  controllerRef:
+    name: rx-slurm2
+  extraConf: Features=amd Gres=gpu:mi325x:8
+  logfile:
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+    resources: {}
+  ordinalPadding: 0
+  oversubscribeNode: false
+  partition:
+    config: MaxTime=UNLIMITED State=UP
+    enabled: true
+  pinToNode: false
+  pruneSlurmNodeRecords: Never
+  replicas: 1
+  revisionHistoryLimit: 0
+  scalingMode: StatefulSet
+  slurmd:
+    args: []
+    env: []
+    image: richardxgf/slurm:mi325x-v1
+    imagePullPolicy: IfNotPresent
+    lifecycle: {}
+    resources:
+      limits:
+        amd.com/gpu: 8
+        rdma/fabric0: 10
+        rdma/fabric1: 10
+        rdma/fabric2: 10
+        rdma/fabric3: 10
+        rdma/fabric4: 10
+        rdma/fabric5: 10
+        rdma/fabric6: 10
+        rdma/fabric7: 10
+      requests:
+        amd.com/gpu: 8
+        rdma/fabric0: 10
+        rdma/fabric1: 10
+        rdma/fabric2: 10
+        rdma/fabric3: 10
+        rdma/fabric4: 10
+        rdma/fabric5: 10
+        rdma/fabric6: 10
+        rdma/fabric7: 10
+    volumeMounts:
+    - mountPath: /shared
+      mountPropagation: HostToContainer
+      name: shared
+    - mountPath: /dev/shm
+      name: shm
+  template:
+    metadata:
+      annotations:
+        k8s.v1.cni.cncf.io/networks: default/roce-net-fabric0@fabric0, default/roce-net-fabric1@fabric1,
+          default/roce-net-fabric2@fabric2, default/roce-net-fabric3@fabric3, default/roce-net-fabric4@fabric4,
+          default/roce-net-fabric5@fabric5, default/roce-net-fabric6@fabric6, default/roce-net-fabric7@fabric7
+      labels:
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: slurm
+        app.kubernetes.io/version: "26.05"
+        helm.sh/chart: slurm-1.2.4
+    spec:
+      affinity: {}
+      hostname: mi325-
+      imagePullSecrets: null
+      initContainers: []
+      nodeSelector:
+        doks.digitalocean.com/gpu-brand: amd
+        kubernetes.io/os: linux
+      priorityClassName: ""
+      resources: {}
+      tolerations:
+      - effect: NoSchedule
+        key: amd.com/gpu
+        operator: Exists
+      volumes:
+      - hostPath:
+          path: /mnt/ds
+          type: Directory
+        name: shared
+      - emptyDir:
+          medium: Memory
+          sizeLimit: 128Gi
+        name: shm
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 25%
+    scheduledUpdate:
+      duration: 30m
+    type: RollingUpdate
+  workloadDisruptionProtection: true
+status:
+  availableReplicas: 1
+  collisionCount: 0
+  desired: 1
+  nodeSetHash: d74f6c9bb
+  observedGeneration: 3
+  readyReplicas: 1
+  replicas: 1
+  selector: app.kubernetes.io/instance=rx-slurm2-worker-mi325,app.kubernetes.io/name=slurmd
+  slurmIdle: 1
+  updatedReplicas: 1

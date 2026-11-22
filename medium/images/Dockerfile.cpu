@@ -1,0 +1,29 @@
+# =============================================================================
+# richardxgf/slurm:cpu —— rx-slurm1 的 CPU 计算 NodeSet（slurmd）镜像
+# 底座：上游 slurmd 26.05（Slurm/PMIx/OpenMPI 齐备）；层叠 Python 栈
+# 构建：docker build -t richardxgf/slurm:cpu -f medium/images/Dockerfile.cpu medium/images/
+# 纪律：Slurm 版本随底座（chart appVersion 绑定）；PMIx/PRRTE/OpenMPI 用上游自带的，不重装
+# =============================================================================
+FROM ghcr.io/slinkyproject/slurmd:26.05-ubuntu26.04
+
+# 排障工具（上游镜像连 ip/ss/curl 都没有）+ 编译器与 MPI 开发头文件
+# （上游有 mpicc 包装器和 MPI 运行时，但没有 gcc、没有 mpi.h——想编译 MPI 程序必须补；
+#   2026-11-22 第 7 章应用测试实测发现）
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      iproute2 curl dnsutils ca-certificates \
+      build-essential libopenmpi-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Python 栈：pip + CPU 版 PyTorch（作业真正跑的东西）
+# Ubuntu 26.04 的 pip 受 PEP 668 保护，需要 --break-system-packages
+RUN apt-get update && apt-get install -y --no-install-recommends python3-pip \
+    && rm -rf /var/lib/apt/lists/* \
+    && pip3 install --break-system-packages --no-cache-dir \
+      torch numpy --index-url https://download.pytorch.org/whl/cpu \
+      --extra-index-url https://pypi.org/simple \
+    && pip3 install --break-system-packages --no-cache-dir mpi4py
+
+# 验证层：构建时就确认关键组件可用（fail fast）
+RUN python3 -c "import torch; assert torch.cuda.is_available() == False; print('torch', torch.__version__, 'cpu ok')" \
+    && python3 -c "from mpi4py import MPI; print('mpi4py', MPI.__version__ if hasattr(MPI,'__version__') else 'ok')" \
+    && echo "int main(){return 0;}" > /tmp/t.c && mpicc /tmp/t.c -o /tmp/t && /tmp/t && echo "mpicc-gcc ok"

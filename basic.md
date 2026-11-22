@@ -4,7 +4,7 @@
 
 > 在 DigitalOcean Kubernetes（DOKS）上部署 Slinky（Slurm on Kubernetes，模式 A）的实操记录。章节按实施顺序：集群 → 共享存储（NFS）→ 记账数据库（MariaDB）→ Slinky。**已部署内容的汇总见"部署总览"。**
 >
-> 本文档只写实操（步骤、命令、实测结果）。概念和原理见 `basic-concepts.md`，集成方式和选型见 `slurm-k8s.md`。YAML 在子目录 `basic/`，备份在 `backup/`。命令都在 nuc 上、本文档所在目录执行。文中"推断""未实测""未验证"的内容，是没有在本集群验证过的。
+> 本文档只写实操（步骤、命令、实测结果）。概念和原理见 `concepts.md`，集成方式和选型见 `slurm-k8s.md`。YAML 在子目录 `basic/`，备份在 `backup/`。命令都在 nuc 上、本文档所在目录执行。文中"推断""未实测""未验证"的内容，是没有在本集群验证过的。
 
 ## 目录
 
@@ -263,7 +263,7 @@ NFS 服务在本文档之外创建，**独立于 K8S 集群**：集群删除或�
 文件在 `basic/`：`nfs-pv.yaml`（PV）、`nfs-pvc.yaml`（PVC）、`nfs-test.yaml`（验证用的三个临时 pod，见 2.4）。
 
 - **命名空间：** PV 是集群级资源，不写命名空间；PVC 是命名空间资源，必须与使用它的 pod 同命名空间。`nfs-pvc.yaml` 里没有写 `namespace`，部署时用 `-n slurm` 指定，YAML 不改。
-- **`storageClassName: ""`：** 表示"不属于任何 StorageClass"，**不是**缺省类（缺省类是 `do-block-storage`）。PV 和 PVC 都要显式写 `""`：PVC 如果省略这个字段，K8S 会套用缺省类去动态创建块存储卷，而不是绑定这块 NFS。概念见 [basic-concepts.md 第 3 条](basic-concepts.md#storageclass)。
+- **`storageClassName: ""`：** 表示"不属于任何 StorageClass"，**不是**缺省类（缺省类是 `do-block-storage`）。PV 和 PVC 都要显式写 `""`：PVC 如果省略这个字段，K8S 会套用缺省类去动态创建块存储卷，而不是绑定这块 NFS。概念见 [concepts.md 第 4 条](concepts.md#storageclass)。
 
 <a id="c2-3"></a>
 
@@ -328,7 +328,7 @@ kubectl delete pv do-nfs-pv          # 回收策略是 Retain，只删 K8S 对�
 
 ## 3. 部署MariaDB（Slurm 记账数据库）
 
-**目标：** Slurm 的记账功能（`sacct`、`sreport`、fairshare、QoS）由 slurmdbd 提供，它需要一个 MySQL/MariaDB 数据库。slurm chart **不会自动部署数据库**，所以先在集群里用 mariadb-operator 部署一个 MariaDB，作为第 4 章的记账后端。数据放在 `do-block-storage-retain` 的块存储卷上，不用 NFS（原因见 [basic-concepts.md 第 2 条](basic-concepts.md#db-storage)）。
+**目标：** Slurm 的记账功能（`sacct`、`sreport`、fairshare、QoS）由 slurmdbd 提供，它需要一个 MySQL/MariaDB 数据库。slurm chart **不会自动部署数据库**，所以先在集群里用 mariadb-operator 部署一个 MariaDB，作为第 4 章的记账后端。数据放在 `do-block-storage-retain` 的块存储卷上，不用 NFS（原因见 [concepts.md 第 5 条](concepts.md#db-storage)）。
 
 <a id="c3-1"></a>
 
@@ -347,7 +347,7 @@ kubectl delete pv do-nfs-pv          # 回收策略是 Retain，只删 K8S 对�
 
 ### 3.2 YAML 文件和要点
 
-文件在 `basic/`：`mariadb.yaml`（`MariaDB` 资源，每个字段都有注释）、`mariadb-test.yaml`（验证用的临时客户端 pod，见 3.4）、`mariadb-tls-test.yaml`（验证 TLS 与密码认证，结果见 [basic-concepts.md 第 5 条](basic-concepts.md#mariadb-tls)）。
+文件在 `basic/`：`mariadb.yaml`（`MariaDB` 资源，每个字段都有注释）、`mariadb-test.yaml`（验证用的临时客户端 pod，见 3.4）、`mariadb-tls-test.yaml`（验证 TLS 与密码认证，结果见 [concepts.md 第 7 条](concepts.md#mariadb-tls)）。
 
 | 配置 | 说明 |
 |------|------|
@@ -397,7 +397,7 @@ kubectl delete -f basic/mariadb-test.yaml
 - 客户端 pod 经 Service 以 `slurm` 用户登录成功，看到库 `slurm_acct_db`，建表、插入、查询、删表均成功。
 - `myCnf` 已生效：`innodb_buffer_pool_size=268435456`（256M）、`innodb_log_file_size=67108864`（64M）、`max_allowed_packet=268435456`；版本 `11.8.9-MariaDB-ubu2404`。
 
-**PVC `storage-mariadb-0` 是怎么来的：** 没有哪个 YAML 或命令直接创建它。`mariadb.yaml` 里只写了 `spec.storage`；operator 据此创建 StatefulSet `mariadb`，并把存储配置写进它的 `volumeClaimTemplates`（模板名 `storage`，与 YAML 一致，已核对）；StatefulSet 按 `<模板名>-<pod 名>` 创建 PVC；CSI 驱动再按存储类创建 PV 和块存储卷。它带标签 `pvc.k8s.mariadb.com/role: storage`，**没有 ownerReference**（已核对）。概念见 [basic-concepts.md 第 3 条](basic-concepts.md#storageclass)。
+**PVC `storage-mariadb-0` 是怎么来的：** 没有哪个 YAML 或命令直接创建它。`mariadb.yaml` 里只写了 `spec.storage`；operator 据此创建 StatefulSet `mariadb`，并把存储配置写进它的 `volumeClaimTemplates`（模板名 `storage`，与 YAML 一致，已核对）；StatefulSet 按 `<模板名>-<pod 名>` 创建 PVC；CSI 驱动再按存储类创建 PV 和块存储卷。它带标签 `pvc.k8s.mariadb.com/role: storage`，**没有 ownerReference**（已核对）。概念见 [concepts.md 第 4 条](concepts.md#storageclass)。
 
 <a id="c3-5"></a>
 
@@ -416,7 +416,7 @@ kubectl delete -f basic/mariadb-test.yaml
 | 网络 | Service `mariadb`（ClusterIP，3306）、`mariadb-internal`（headless） | 前者是客户端（slurmdbd）的入口，后者给 StatefulSet 的 pod 稳定的 DNS 名 |
 | 配置 | ConfigMap `mariadb-config`、`-default`、`-tls` | 分别是我们的 `myCnf`；operator 的默认参数（`skip-name-resolve` 等）；TLS 参数（`tls_version = TLSv1.3`、`require_secure_transport = false`，即**启用 TLS 但不强制**） |
 | 密码 | Secret `mariadb-root`、`mariadb-password`、`internal-mariadb` | root 密码；`slurm` 用户密码（第 4 章 slurmdbd 引用）；后者是 operator 内部使用的密码（推测，用途未核实） |
-| 证书 | Secret `mariadb-ca`（CA 证书和私钥）、`mariadb-ca-bundle`（只含 CA 证书）、`mariadb-server-cert`、`mariadb-client-cert` | TLS 证书（有效期等见 [basic-concepts.md 第 5 条](basic-concepts.md#mariadb-tls)） |
+| 证书 | Secret `mariadb-ca`（CA 证书和私钥）、`mariadb-ca-bundle`（只含 CA 证书）、`mariadb-server-cert`、`mariadb-client-cert` | TLS 证书（有效期等见 [concepts.md 第 7 条](concepts.md#mariadb-tls)） |
 | 身份 | ServiceAccount `mariadb` | pod 使用 |
 | 子资源（也是 CR） | `Database` `mariadb-database`；`User` `mariadb-user` + `Grant` `mariadb-user-all`；`User` `mariadb-mariadb-sys` + `Grant` `mariadb-mariadb-sys-global-priv` | operator 把 `database`、`username` 展开成独立资源：库 `slurm_acct_db`（utf8）；用户 `slurm` 及其对 `slurm_acct_db.*` 的权限；内置账号 `mariadb.sys` 及其权限（用途未核实） |
 
@@ -453,7 +453,7 @@ kubectl get nodes -o custom-columns=NAME:.metadata.name,PROVIDER:.spec.providerI
 doctl compute volume get a3db0b1e-e3bf-11f1-836f-5247a26562b8 --format Name,Size,Region,DropletIDs
 ```
 
-实测：`mariadb-0` 在 `rs-cpu-pool-3a0dwd`，卷挂在 Droplet `620875204`，与该节点的 providerID 一致。pod 被重新调度到别的节点时，卷先卸下再挂到新节点（概念见 [basic-concepts.md 第 3 条](basic-concepts.md#storageclass)）。
+实测：`mariadb-0` 在 `rs-cpu-pool-3a0dwd`，卷挂在 Droplet `620875204`，与该节点的 providerID 一致。pod 被重新调度到别的节点时，卷先卸下再挂到新节点（概念见 [concepts.md 第 4 条](concepts.md#storageclass)）。
 
 <a id="c3-6"></a>
 
@@ -493,7 +493,7 @@ kubectl -n slurm logs mariadb-0 -c mariadb --tail=50
 ### 3.7 注意事项
 
 - **单实例，无高可用，无自动备份：** 数据库丢失会导致历史记账记录丢失。需要时再用 operator 的 `Backup` 资源或外部手段，本章没有配置。
-- **TLS：** 服务端启用了 TLS 但不强制，密码认证是必须的；slurmdbd 不配置 TLS 即可连上（记账已验证），它是否使用 TLS 未验证。完整的实测对照、证书有效期（服务端证书约 90 天，到 2027-02-17）见 [basic-concepts.md 第 5 条](basic-concepts.md#mariadb-tls)。
+- **TLS：** 服务端启用了 TLS 但不强制，密码认证是必须的；slurmdbd 不配置 TLS 即可连上（记账已验证），它是否使用 TLS 未验证。完整的实测对照、证书有效期（服务端证书约 90 天，到 2027-02-17）见 [concepts.md 第 7 条](concepts.md#mariadb-tls)。
 - **管理节点内存：** 数据库 pod 限制 1Gi，加上 operator 的三个 pod，每台管理节点约 13.3GiB 可分配，足够。
 
 <a id="c3-8"></a>
@@ -578,7 +578,7 @@ rs-mi325-pool（1 节点，污点 amd.com/gpu）
 | slurmrestd / slurmdbd / login / slurmd | `ghcr.io/slinkyproject/<名>:26.05-ubuntu26.04` | NVIDIA 和 AMD 的 slurmd 共用同一个缺省镜像 |
 | logfile、initconf（辅助容器） | `docker.io/library/alpine:latest` | `latest` 未固定版本，会随上游变化 |
 
-**各组件的作用、组件之间的连接关系、slurmctld 的状态目录（PVC `statesave-slurm-controller-0`）见 [basic-concepts.md 第 10 条](basic-concepts.md#components)。** 一行概括：
+**各组件的作用、组件之间的连接关系、slurmctld 的状态目录（PVC `statesave-slurm-controller-0`）见 [concepts.md 第 10 条](concepts.md#components)。** 一行概括：
 
 | 组件 | pod 和端口 | 作用 |
 |------|-----------|------|
@@ -591,7 +591,7 @@ rs-mi325-pool（1 节点，污点 amd.com/gpu）
 **GPU 在容器里（实测，2026-11-19）：** 用 `ubuntu:24.04` 起 pod 申请 1 张 GPU，以及在运行中的 slurmd pod 里检查：
 
 - **NVIDIA：** `/dev/nvidia0` 等设备都在，`nvidia-smi -L` 显示 `NVIDIA H100 80GB HBM3`，驱动 580.196.07。`nvidia-smi` 和 `libcuda` 等**不是镜像自带的**（同一镜像不申请 GPU 时没有），而是申请 GPU 后由节点上的 NVIDIA 容器运行时从宿主机挂进去的；不含 CUDA 工具包（没有 `nvcc`、cudart、NCCL）。所以 `srun -p h100 --gres=gpu:1 nvidia-smi -L` 能运行，不依赖镜像，也不需要自建镜像。
-- **AMD：** 只有设备文件（`/dev/kfd`、`/dev/dri/*`），没有 `rocm-smi`、`rocminfo`；AMD 节点的宿主机上也没有 ROCm 用户态软件，没有可注入的东西。要用 ROCm、RCCL、HIP，**必须自建**在上游 `slurmd` 基础上安装 ROCm 的镜像，再替换 NodeSet 的 `slurmd.image`。原因和对照见 [basic-concepts.md 第 6 条](basic-concepts.md#gpu-userland)。
+- **AMD：** 只有设备文件（`/dev/kfd`、`/dev/dri/*`），没有 `rocm-smi`、`rocminfo`；AMD 节点的宿主机上也没有 ROCm 用户态软件，没有可注入的东西。要用 ROCm、RCCL、HIP，**必须自建**在上游 `slurmd` 基础上安装 ROCm 的镜像，再替换 NodeSet 的 `slurmd.image`。原因和对照见 [concepts.md 第 11 条](concepts.md#gpu-userland)。
 - 第一阶段用上游镜像足够；需要 CUDA 库、NCCL 或 ROCm 时再自建镜像。
 
 <a id="c4-4"></a>
@@ -604,7 +604,7 @@ rs-mi325-pool（1 节点，污点 amd.com/gpu）
 kubectl create namespace slinky      # operator；slurm 命名空间已在第 2 章创建
 ```
 
-**步骤 2：cert-manager**（operator webhook 的 TLS 依赖；概念见 [basic-concepts.md 第 1 条](basic-concepts.md#cert-manager)）
+**步骤 2：cert-manager**（operator webhook 的 TLS 依赖；概念见 [concepts.md 第 3 条](concepts.md#cert-manager)）
 
 ``` bash
 helm install cert-manager oci://quay.io/jetstack/charts/cert-manager \
@@ -622,7 +622,7 @@ kubectl get nodes -o custom-columns='NAME:.metadata.name,NVIDIA:.status.allocata
 
 预期 H100 节点 `NVIDIA=1`、MI325X 节点 `AMD=1`。
 
-**步骤 4：slurm-operator**（概念见 [basic-concepts.md 第 4 条](basic-concepts.md#operator)）
+**步骤 4：slurm-operator**（概念见 [concepts.md 第 1 条](concepts.md#operator)）
 
 ``` bash
 helm install slurm-operator oci://ghcr.io/slinkyproject/charts/slurm-operator \
@@ -659,7 +659,7 @@ kubectl -n slurm get pods -w
 
 另新增 PVC `statesave-slurm-controller-0`（4Gi，`do-block-storage`，回收策略 **Delete**）和 5 个 Service：`slurm-controller`（6817）、`slurm-accounting`（6819）、`slurm-restapi`（6820）、`slurm-workers-slurm`（6818）、`slurm-login-slinky`（22，ClusterIP）。两个 GPU pod 的运行态导出（带注释，仅供查看，不要 apply）在 `basic/slurm-worker-h100-0.pod.yaml`、`basic/slurm-worker-mi325-0.pod.yaml`。
 
-**PVC `statesave-slurm-controller-0` 是 slurmctld 的状态目录**，保存作业队列、节点和分区状态等，pod 重建或迁移后从这里恢复。它不是手写的 YAML，而是 chart 缺省（`controller.persistence.enabled: true`）经 operator 生成的；**不要关掉它**，回收策略是 Delete，删除 PVC 时状态一起丢失。详细说明（内容、来源、注意点）见 [basic-concepts.md 第 10 条](basic-concepts.md#components)。
+**PVC `statesave-slurm-controller-0` 是 slurmctld 的状态目录**，保存作业队列、节点和分区状态等，pod 重建或迁移后从这里恢复。它不是手写的 YAML，而是 chart 缺省（`controller.persistence.enabled: true`）经 operator 生成的；**不要关掉它**，回收策略是 Delete，删除 PVC 时状态一起丢失。详细说明（内容、来源、注意点）见 [concepts.md 第 10 条](concepts.md#components)。
 
 <a id="c4-5"></a>
 
@@ -736,7 +736,7 @@ kubectl -n slurm delete pod slurm-worker-h100-0
 
 ### 4.7 使用、扩缩容和升级
 
-**怎么访问（本集群）：** 访问入口对照、典型流程、REST API、SSH、用户身份的说明见 [basic-concepts.md 第 8 条](basic-concepts.md#usage)，这里只列本集群的状态：
+**怎么访问（本集群）：** 访问入口对照、典型流程、REST API、SSH、用户身份的说明见 [concepts.md 第 14 条](concepts.md#usage)，这里只列本集群的状态：
 
 | 方式 | 命令 | 状态 |
 |------|------|------|
@@ -745,9 +745,9 @@ kubectl -n slurm delete pod slurm-worker-h100-0
 | REST API（集群内） | 登录节点里 `scontrol token` 生成 JWT，请求 `http://slurm-restapi:6820/slurm/v0.0.45/...` | 已验证，作业可提交 |
 | SSH 到登录节点 | 设置 `loginsets.slinky.rootSshAuthorizedKeys` 并把 Service 改成 `LoadBalancer`（会创建公网负载均衡器） | 未开启 |
 
-登录后是标准的 Slurm 命令行；脚本和数据放在 `/shared`；用 `-p h100` / `-p mi325` 和 `--gres=gpu:1` 选 GPU。用户身份缺省只有 root（作业也以 root 运行），NFS 把 root 写入映射为 `nobody`，登录节点是 pod，重启后不在 `/shared` 里的内容会丢失（`basic-concepts.md` 8.5、8.7）。当前方案适合**管理员和少数可信用户**做验证和实验；要给多个研究人员用，还需要补 SSH、用户账号管理和 `/shared` 下的目录与权限规划。
+登录后是标准的 Slurm 命令行；脚本和数据放在 `/shared`；用 `-p h100` / `-p mi325` 和 `--gres=gpu:1` 选 GPU。用户身份缺省只有 root（作业也以 root 运行），NFS 把 root 写入映射为 `nobody`，登录节点是 pod，重启后不在 `/shared` 里的内容会丢失（`concepts.md` 8.5、8.7）。当前方案适合**管理员和少数可信用户**做验证和实验；要给多个研究人员用，还需要补 SSH、用户账号管理和 `/shared` 下的目录与权限规划。
 
-**扩缩容：** 原理见 [basic-concepts.md 第 9 条](basic-concepts.md#scaling)，完整的扩容实验和命令见 4.11。
+**扩缩容：** 原理见 [concepts.md 第 15 条](concepts.md#scaling)，完整的扩容实验和命令见 4.11。
 
 | 方式 | 命令 |
 |------|------|
@@ -777,7 +777,7 @@ kubectl -n slurm delete pod slurm-worker-h100-0
 3. **slurmd 是特权容器：** operator 写死，不是配置项（4.6 发现 1）。
 4. **文件属主：** NFS 的 root 映射；Slurm 用户的 uid 要和 NFS 上现有目录（如 uid 1001 的 `rshue`）规划一致。
 5. **管理节点余量：** 每台约 3.9 CPU / 13.3GiB，部署后各约 0.5 到 0.8 核、0.6 到 1.1GiB 的 requests，仍有大量余量；这些 Slinky 组件的 chart 缺省没设资源限制，高负载时可能互相争抢。增加组件前先用 `kubectl describe node` 看已分配量。
-6. **记账数据库：** MariaDB 单实例、无备份、无高可用；数据库不可用时记账功能不可用（对作业调度本身的影响未实测）。slurmdbd 不配置 TLS 即可连接，是否使用 TLS 未验证（[basic-concepts.md 第 5 条](basic-concepts.md#mariadb-tls)）。
+6. **记账数据库：** MariaDB 单实例、无备份、无高可用；数据库不可用时记账功能不可用（对作业调度本身的影响未实测）。slurmdbd 不配置 TLS 即可连接，是否使用 TLS 未验证（[concepts.md 第 7 条](concepts.md#mariadb-tls)）。
 7. **版本字段：** 升级 chart 版本时重新核对字段，先用 `helm template` 渲染检查（步骤 5 已包含）。
 
 <a id="c4-9"></a>
@@ -799,7 +799,7 @@ kubectl delete ns slinky cert-manager
 
 ### 4.10 GPU 故障检测与处理（现状与方案）
 
-机制和原理（三层检测、K8S 与 Slurm 如何联动、DOKS 自动修复）见 [basic-concepts.md 第 7 条](basic-concepts.md#fault-handling)。本节只记录本集群的现状、示例文件、方案和手工检查命令。"现状"都在集群里实际查过；"方案"尚未实施，也没有注入故障测试过。
+机制和原理（三层检测、K8S 与 Slurm 如何联动、DOKS 自动修复）见 [concepts.md 第 16 条](concepts.md#fault-handling)。本节只记录本集群的现状、示例文件、方案和手工检查命令。"现状"都在集群里实际查过；"方案"尚未实施，也没有注入故障测试过。
 
 **现状：**
 
@@ -838,7 +838,7 @@ kubectl get events --field-selector involvedObject.kind=NodeRemediationConfig   
 
 ### 4.11 扩容实验：增加一个 H100 节点
 
-**目的：** 验证 Slurm 集群能真正扩容：加一个 GPU 节点后，`h100` 分区从 1 个节点变成 2 个，并验证扩容、缩容过程中作业和节点状态的变化。实验日期 2026-11-19。原理见 [basic-concepts.md 第 9 条](basic-concepts.md#scaling)，关键命令见 4.11.7。
+**目的：** 验证 Slurm 集群能真正扩容：加一个 GPU 节点后，`h100` 分区从 1 个节点变成 2 个，并验证扩容、缩容过程中作业和节点状态的变化。实验日期 2026-11-19。原理见 [concepts.md 第 15 条](concepts.md#scaling)，关键命令见 4.11.7。
 
 #### 4.11.1 准备
 
@@ -1120,7 +1120,7 @@ kubectl -n slurm logs slurm-worker-h100-1 -c slurmd | head -40
 
 - `Secret` 只列名称，不含内容。`kube-root-ca.crt`（ConfigMap）和 `default`（ServiceAccount）是每个命名空间自带的；`CiliumEndpoint` 是 CNI 为 pod 自动生成的，没有列出。
 - 集群级的资源（CRD、webhook 配置、ClusterRole、PV 等）不属于任何命名空间，见第 3 章 3.5 和总览的"存储"表。
-- `slinky` 命名空间里的 `certificates`、`issuers`、`certificaterequests` 是 cert-manager 为 operator 的 webhook 创建的资源（见 [basic-concepts.md 第 1 条](basic-concepts.md#cert-manager)）。
+- `slinky` 命名空间里的 `certificates`、`issuers`、`certificaterequests` 是 cert-manager 为 operator 的 webhook 创建的资源（见 [concepts.md 第 3 条](concepts.md#cert-manager)）。
 - 重新生成这份清单：`python3 basic/gen-resource-appendix.py`（输出 Markdown，从集群实时读取，只读不改动）；或直接用 `kubectl get pods -A -o wide`、`kubectl -n <命名空间> get all,cm,secret,pvc,sa` 查看。
 
 [↑ 回到目录](#top)
@@ -1138,7 +1138,7 @@ kubectl -n slurm logs slurm-worker-h100-1 -c slurmd | head -40
 | [DOKS Changelog](https://docs.digitalocean.com/products/kubernetes/details/changelog/) | DigitalOcean Kubernetes 版本与功能更新记录 |
 | [Getting Started with Slinky on DigitalOcean Kubernetes](https://www.digitalocean.com/community/tutorials/getting-started-with-slinky-on-digitalocean-kubernetes) | DigitalOcean 社区教程：在 DOKS 上开始使用 Slinky |
 | [Slurm Workload Manager：Overview](https://slurm.schedmd.com/overview.html) | Slurm 官方文档概述 |
-| [How to Configure Automatic Node Remediation for DOKS](https://docs.digitalocean.com/products/kubernetes/how-to/configure-automatic-node-remediation/) | DOKS 自动节点修复（公有预览），4.10 和 [basic-concepts.md 第 7 条](basic-concepts.md#fault-handling)依据 |
+| [How to Configure Automatic Node Remediation for DOKS](https://docs.digitalocean.com/products/kubernetes/how-to/configure-automatic-node-remediation/) | DOKS 自动节点修复（公有预览），4.10 和 [concepts.md 第 16 条](concepts.md#fault-handling)依据 |
 
 
 [↑ 回到目录](#top)
