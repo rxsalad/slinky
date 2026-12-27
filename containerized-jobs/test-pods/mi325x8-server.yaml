@@ -1,0 +1,93 @@
+# mi325x8-server: MI325X x8 test pod (ReplicaSet, minimal) -- the carrier for full-link GPU/RDMA/NIC/NFS testing
+# (differences vs mi350x8-server.yaml: gpu-model, replica count, startup script)
+#
+# Function: hold the whole node's resources (8 GPUs + 8 fabric RDMA NICs + Multus passthrough);
+# the startup script installs network/RDMA test tools, then sleeps. Mounts NFS (/workspace/nfs).
+# Enter with kubectl exec for network and RDMA testing.
+#
+# Three prerequisites (all must be in the same default ns as this pod):
+#   1) NAD x8 (rdma/network-attachments.yaml applied) -- the annotation references fabric0-7
+#   2) PVC nfs-store (storage/nfs-store-pv.yaml applied, Bound) -- the volume mount
+#   3) Multus (kube-multus-ds Running) -- prerequisite for the annotation to take effect
+# Replicas=2: one pod per MI325X node (each pod requests the full rdma quota, so a second pod
+# on the same node stays Pending -- resource saturation spreads them across the two nodes).
+# WARNING: ReplicaSet template changes do not roll existing pods (no rollout semantics for RS) --
+# changing the config requires "apply -> delete pods".
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: mi325x8-server
+  labels:
+    app: mi325x8-server
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: mi325x8-server
+  template:
+    metadata:
+      labels:
+        app: mi325x8-server
+      annotations:
+        k8s.v1.cni.cncf.io/networks: >-
+          roce-net-fabric0@fabric0,roce-net-fabric1@fabric1,roce-net-fabric2@fabric2,roce-net-fabric3@fabric3,
+          roce-net-fabric4@fabric4,roce-net-fabric5@fabric5,roce-net-fabric6@fabric6,roce-net-fabric7@fabric7
+    spec:
+      nodeSelector:
+        doks.digitalocean.com/gpu-model: mi325x
+      tolerations:
+        - key: amd.com/gpu          # GPU node taint
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: pytorch
+          image: rocm/pytorch:rocm10.2.0_ubuntu24.04_py3.12_pytorch_release_2.15.0
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              # Network/RDMA test tools (idempotency unnecessary: every container starts fresh from the image)
+              apt-get update -qq && apt-get install -y -qq infiniband-diags ibverbs-utils iputils-ping iproute2
+              echo "rdma/net tools installed on $(hostname)"
+              sleep infinity
+          resources:
+            requests:
+              amd.com/gpu: 8
+              rdma/fabric0: 100
+              rdma/fabric1: 100
+              rdma/fabric2: 100
+              rdma/fabric3: 100
+              rdma/fabric4: 100
+              rdma/fabric5: 100
+              rdma/fabric6: 100
+              rdma/fabric7: 100
+            limits:
+              amd.com/gpu: 8
+              rdma/fabric0: 100
+              rdma/fabric1: 100
+              rdma/fabric2: 100
+              rdma/fabric3: 100
+              rdma/fabric4: 100
+              rdma/fabric5: 100
+              rdma/fabric6: 100
+              rdma/fabric7: 100
+          volumeMounts:
+            - name: nfs-store
+              mountPath: /workspace/nfs
+            - name: hf-cache
+              mountPath: /root/.cache/huggingface   # HF cache -> node-local disk (survives pod restarts, lost on node replacement)
+            - name: dshm
+              mountPath: /dev/shm                   # 64G memory-backed shm: RCCL/multi-process shared memory (default is only 64MB)
+      volumes:
+        - name: nfs-store
+          persistentVolumeClaim:
+            claimName: nfs-store
+        - name: hf-cache
+          hostPath:
+            path: /root/.cache/huggingface
+            type: DirectoryOrCreate
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Gi

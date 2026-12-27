@@ -1,0 +1,79 @@
+# Runtime export (2026-12-27, "kubectl get -o yaml" verbatim; for reference only, DO NOT apply)
+apiVersion: slinky.slurm.net/v1beta1
+kind: LoginSet
+metadata:
+  annotations:
+    meta.helm.sh/release-name: rx-pyxis
+    meta.helm.sh/release-namespace: rx-pyxis
+  creationTimestamp: "2026-12-27T00:33:01Z"
+  generation: 1
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: slurm
+    app.kubernetes.io/version: "26.05"
+    helm.sh/chart: slurm-1.2.4
+  name: rx-pyxis-slurm-login-pyxis
+  namespace: rx-pyxis
+  resourceVersion: "124398"
+  uid: 9fb65fcc-778f-4c3f-b374-8e1de04c3cb2
+spec:
+  controllerRef:
+    name: rx-pyxis-slurm
+  initconf:
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+    resources: {}
+  login:
+    env: []
+    extraSshdConfig: |
+      AuthorizedKeysFile /root/.ssh/authorized_keys /root/.ssh/authorized_keys2
+      ClientAliveInterval 60          # cloud LBs drop idle connections after ~600s; keep the session alive
+      ClientAliveCountMax 3
+    image: ghcr.io/slinkyproject/login-pyxis:26.05-ubuntu26.04
+    imagePullPolicy: IfNotPresent
+    resources: {}
+    securityContext:
+      privileged: true
+    volumeMounts:
+    - mountPath: /shared
+      name: shared
+    - mountPath: /root/.ssh/authorized_keys2
+      name: ssh-keys
+      subPath: authorized_keys
+  replicas: 1
+  service:
+    metadata: {}
+    spec:
+      loadBalancerSourceRanges:
+      - 203.0.113.10/32   # PLACEHOLDER: replace with your egress IP (curl -s ifconfig.me)
+      type: LoadBalancer
+  sssdConfRef:
+    key: sssd.conf
+    name: rx-pyxis-slurm-sssd-conf
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: slurm
+        app.kubernetes.io/version: "26.05"
+        helm.sh/chart: slurm-1.2.4
+    spec:
+      affinity: {}
+      imagePullSecrets: null
+      initContainers: []
+      nodeSelector:
+        kubernetes.io/os: linux
+      priorityClassName: ""
+      resources: {}
+      tolerations: []
+      volumes:
+      - name: shared
+        persistentVolumeClaim:
+          claimName: nfs-store-rx-pyxis
+      - configMap:
+          defaultMode: 384
+          name: slurm-ssh-keys
+        name: ssh-keys
+status:
+  replicas: 1
+  selector: app.kubernetes.io/instance=rx-pyxis-slurm-login-pyxis,app.kubernetes.io/name=login

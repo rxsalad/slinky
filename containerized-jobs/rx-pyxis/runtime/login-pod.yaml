@@ -1,0 +1,412 @@
+# Runtime export (2026-12-27, "kubectl get -o yaml" verbatim; for reference only, DO NOT apply)
+apiVersion: v1
+kind: Pod
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/network-status: |-
+      [{
+          "name": "cilium",
+          "interface": "eth0",
+          "ips": [
+              "10.152.0.12"
+          ],
+          "mac": "72:5a:74:30:50:29",
+          "default": true,
+          "dns": {},
+          "gateway": [
+              "10.152.0.25"
+          ]
+      }]
+    kubectl.kubernetes.io/default-container: login
+    meta.helm.sh/release-name: rx-pyxis
+    meta.helm.sh/release-namespace: rx-pyxis
+    slinky.slurm.net/ssh-host-keys-hash: c0b16e29d718f97ab8f14763ad480d16048aca38bf4bc6665521e21cb1e1367b
+    slinky.slurm.net/sshd-conf-hash: 617ac29602cc81de74edeab9ff2ec5bb8aaea2b45d5d742a00f8a682de362989
+    slinky.slurm.net/sssd-conf-hash: 5c8b34cf50596775b56da051f8463ef1853a27c217698be4b22d140de17b32e8
+  creationTimestamp: "2026-12-27T00:33:03Z"
+  generateName: rx-pyxis-slurm-login-pyxis-56b8d5dc7-
+  generation: 1
+  labels:
+    app.kubernetes.io/component: login
+    app.kubernetes.io/instance: rx-pyxis-slurm-login-pyxis
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: login
+    app.kubernetes.io/part-of: slurm
+    app.kubernetes.io/version: "26.05"
+    helm.sh/chart: slurm-1.2.4
+    pod-template-hash: 56b8d5dc7
+    topology.kubernetes.io/region: sfo2
+  name: rx-pyxis-slurm-login-pyxis-56b8d5dc7-glx99
+  namespace: rx-pyxis
+  ownerReferences:
+  - apiVersion: apps/v1
+    blockOwnerDeletion: true
+    controller: true
+    kind: ReplicaSet
+    name: rx-pyxis-slurm-login-pyxis-56b8d5dc7
+    uid: f7044f55-1c5b-49ed-8f96-98fd00d3e207
+  resourceVersion: "124763"
+  uid: 902fc308-f93e-462b-9b76-d1518fda086b
+spec:
+  automountServiceAccountToken: false
+  containers:
+  - env:
+    - name: SACKD_OPTIONS
+      value: --conf-server rx-pyxis-slurm-controller.rx-pyxis:6817
+    image: ghcr.io/slinkyproject/login-pyxis:26.05-ubuntu26.04
+    imagePullPolicy: IfNotPresent
+    name: login
+    ports:
+    - containerPort: 22
+      name: login
+      protocol: TCP
+    readinessProbe:
+      exec:
+        command:
+        - test
+        - -S
+        - /run/slurm/sack.socket
+      failureThreshold: 3
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    resources: {}
+    securityContext:
+      privileged: true
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /shared
+      name: shared
+    - mountPath: /root/.ssh/authorized_keys2
+      name: ssh-keys
+      subPath: authorized_keys
+    - mountPath: /etc/slurm
+      name: slurm-etc
+      readOnly: true
+    - mountPath: /run/slurm
+      name: sackd-dir
+    - mountPath: /etc/ssh/ssh_host_rsa_key
+      name: ssh-host-keys
+      readOnly: true
+      subPath: ssh_host_rsa_key
+    - mountPath: /etc/ssh/ssh_host_rsa_key.pub
+      name: ssh-host-keys
+      readOnly: true
+      subPath: ssh_host_rsa_key.pub
+    - mountPath: /etc/ssh/ssh_host_ed25519_key
+      name: ssh-host-keys
+      readOnly: true
+      subPath: ssh_host_ed25519_key
+    - mountPath: /etc/ssh/ssh_host_ed25519_key.pub
+      name: ssh-host-keys
+      readOnly: true
+      subPath: ssh_host_ed25519_key.pub
+    - mountPath: /etc/ssh/ssh_host_ecdsa_key
+      name: ssh-host-keys
+      readOnly: true
+      subPath: ssh_host_ecdsa_key
+    - mountPath: /etc/ssh/ssh_host_ecdsa_key.pub
+      name: ssh-host-keys
+      readOnly: true
+      subPath: ssh_host_ecdsa_key.pub
+    - mountPath: /etc/ssh/sshd_config
+      name: ssh-config
+      readOnly: true
+      subPath: sshd_config
+    - mountPath: /root/.ssh/authorized_keys
+      name: ssh-config
+      readOnly: true
+      subPath: authorized_keys
+    - mountPath: /etc/sssd/sssd.conf
+      name: sssd-conf
+      readOnly: true
+      subPath: sssd.conf
+  dnsConfig:
+    searches:
+    - slurm-workers-rx-pyxis-slurm.rx-pyxis.svc.cluster.local
+  dnsPolicy: ClusterFirst
+  enableServiceLinks: false
+  initContainers:
+  - command:
+    - sh
+    - -c
+    - |
+      #!/usr/bin/env sh
+      # SPDX-FileCopyrightText: Copyright (C) SchedMD LLC.
+      # SPDX-License-Identifier: Apache-2.0
+
+      set -eu
+
+      SLURM_USER_UID="401"
+      SLURM_USER_GID="401"
+      SLURM_MOUNT=/mnt/slurm
+      SLURM_DIR=/mnt/etc/slurm
+
+      # Workaround to ephemeral volumes not supporting securityContext
+      # https://github.com/kubernetes/kubernetes/issues/81089
+
+      # Copy Slurm config files, secrets, and scripts
+      mkdir -p "$SLURM_DIR"
+      find "${SLURM_MOUNT}" -type f -name "*.conf" -print0 | xargs -0r cp -vt "${SLURM_DIR}"
+      find "${SLURM_MOUNT}" -type f -name "*.key" -print0 | xargs -0r cp -vt "${SLURM_DIR}"
+
+      # Set general permissions and ownership
+      find "${SLURM_DIR}" -type f -print0 | xargs -0r chown -v "${SLURM_USER_UID}:${SLURM_USER_GID}"
+      find "${SLURM_DIR}" -type f -name "*.conf" -print0 | xargs -0r chmod -v 644
+      find "${SLURM_DIR}" -type f -name "slurmdbd.conf" -print0 | xargs -0r chmod -v 600
+      find "${SLURM_DIR}" -type f -name "*.key" -print0 | xargs -0r chmod -v 600
+      find "${SLURM_DIR}" -type f -name "*.key" -print0 | xargs -0r chown -v "${SLURM_USER_UID}:${SLURM_USER_GID}"
+
+      # Display Slurm directory files
+      ls -lAF "${SLURM_DIR}"
+    env:
+    - name: SLURM_USER
+      value: slurm
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+    name: initconf
+    resources: {}
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /mnt/etc/slurm
+      name: slurm-etc
+    - mountPath: /mnt/slurm
+      name: slurm-config
+      readOnly: true
+  nodeName: rs-cpu-pool-3l0ymv
+  nodeSelector:
+    kubernetes.io/os: linux
+  preemptionPolicy: PreemptLowerPriority
+  priority: 0
+  restartPolicy: Always
+  schedulerName: default-scheduler
+  securityContext: {}
+  serviceAccount: default
+  serviceAccountName: default
+  terminationGracePeriodSeconds: 30
+  tolerations:
+  - effect: NoExecute
+    key: node.kubernetes.io/not-ready
+    operator: Exists
+    tolerationSeconds: 300
+  - effect: NoExecute
+    key: node.kubernetes.io/unreachable
+    operator: Exists
+    tolerationSeconds: 300
+  volumes:
+  - name: shared
+    persistentVolumeClaim:
+      claimName: nfs-store-rx-pyxis
+  - configMap:
+      defaultMode: 384
+      name: slurm-ssh-keys
+    name: ssh-keys
+  - emptyDir:
+      medium: Memory
+    name: slurm-etc
+  - emptyDir:
+      medium: Memory
+    name: sackd-dir
+  - name: slurm-config
+    projected:
+      defaultMode: 384
+      sources:
+      - secret:
+          items:
+          - key: slurm.key
+            path: slurm.key
+          name: rx-pyxis-slurm-auth-slurm
+  - name: ssh-host-keys
+    projected:
+      defaultMode: 384
+      sources:
+      - secret:
+          items:
+          - key: ssh_host_rsa_key
+            mode: 384
+            path: ssh_host_rsa_key
+          - key: ssh_host_rsa_key.pub
+            mode: 420
+            path: ssh_host_rsa_key.pub
+          - key: ssh_host_ed25519_key
+            mode: 384
+            path: ssh_host_ed25519_key
+          - key: ssh_host_ed25519_key.pub
+            mode: 420
+            path: ssh_host_ed25519_key.pub
+          - key: ssh_host_ecdsa_key
+            mode: 384
+            path: ssh_host_ecdsa_key
+          - key: ssh_host_ecdsa_key.pub
+            mode: 420
+            path: ssh_host_ecdsa_key.pub
+          name: rx-pyxis-slurm-login-pyxis-ssh-host-keys
+  - name: ssh-config
+    projected:
+      defaultMode: 384
+      sources:
+      - configMap:
+          items:
+          - key: sshd_config
+            mode: 384
+            path: sshd_config
+          - key: authorized_keys
+            mode: 384
+            path: authorized_keys
+          name: rx-pyxis-slurm-login-pyxis-ssh-config
+  - name: sssd-conf
+    projected:
+      defaultMode: 384
+      sources:
+      - secret:
+          items:
+          - key: sssd.conf
+            mode: 384
+            path: sssd.conf
+          name: rx-pyxis-slurm-sssd-conf
+status:
+  conditions:
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:33:04Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodReadyToStartContainers
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:33:06Z"
+    observedGeneration: 1
+    status: "True"
+    type: Initialized
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:33:52Z"
+    observedGeneration: 1
+    status: "True"
+    type: Ready
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:33:52Z"
+    observedGeneration: 1
+    status: "True"
+    type: ContainersReady
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:33:03Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodScheduled
+  containerStatuses:
+  - containerID: containerd://08b4673aea9a3f9ba30f190d45de38c41e90f3c5ea02f17d668c606d8d2ac6e1
+    image: ghcr.io/slinkyproject/login-pyxis:26.05-ubuntu26.04
+    imageID: ghcr.io/slinkyproject/login-pyxis@sha256:5ba40e35c9dc55f95b29c7112c3ba3baddc78f506228b90a11b747e95894f5fb
+    lastState: {}
+    name: login
+    ready: true
+    resources: {}
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: "2026-12-27T00:33:21Z"
+    user:
+      linux:
+        gid: 0
+        supplementalGroups:
+        - 0
+        uid: 0
+    volumeMounts:
+    - mountPath: /shared
+      name: shared
+    - mountPath: /root/.ssh/authorized_keys2
+      name: ssh-keys
+    - mountPath: /etc/slurm
+      name: slurm-etc
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /run/slurm
+      name: sackd-dir
+    - mountPath: /etc/ssh/ssh_host_rsa_key
+      name: ssh-host-keys
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /etc/ssh/ssh_host_rsa_key.pub
+      name: ssh-host-keys
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /etc/ssh/ssh_host_ed25519_key
+      name: ssh-host-keys
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /etc/ssh/ssh_host_ed25519_key.pub
+      name: ssh-host-keys
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /etc/ssh/ssh_host_ecdsa_key
+      name: ssh-host-keys
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /etc/ssh/ssh_host_ecdsa_key.pub
+      name: ssh-host-keys
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /etc/ssh/sshd_config
+      name: ssh-config
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /root/.ssh/authorized_keys
+      name: ssh-config
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /etc/sssd/sssd.conf
+      name: sssd-conf
+      readOnly: true
+      recursiveReadOnly: Disabled
+  hostIP: 10.120.0.9
+  hostIPs:
+  - ip: 10.120.0.9
+  initContainerStatuses:
+  - containerID: containerd://d5a7dde6af8631763d32ac0bb53b6bd48d3cf55d956c0790fe71753259a35732
+    image: docker.io/library/alpine:latest
+    imageID: docker.io/library/alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+    lastState: {}
+    name: initconf
+    ready: true
+    resources: {}
+    restartCount: 0
+    started: false
+    state:
+      terminated:
+        containerID: containerd://d5a7dde6af8631763d32ac0bb53b6bd48d3cf55d956c0790fe71753259a35732
+        exitCode: 0
+        finishedAt: "2026-12-27T00:33:06Z"
+        reason: Completed
+        startedAt: "2026-12-27T00:33:06Z"
+    user:
+      linux:
+        gid: 0
+        supplementalGroups:
+        - 0
+        - 1
+        - 2
+        - 3
+        - 4
+        - 6
+        - 10
+        - 11
+        - 20
+        - 26
+        - 27
+        uid: 0
+    volumeMounts:
+    - mountPath: /mnt/etc/slurm
+      name: slurm-etc
+    - mountPath: /mnt/slurm
+      name: slurm-config
+      readOnly: true
+      recursiveReadOnly: Disabled
+  observedGeneration: 1
+  phase: Running
+  podIP: 10.152.0.12
+  podIPs:
+  - ip: 10.152.0.12
+  qosClass: BestEffort
+  resources: {}
+  startTime: "2026-12-27T00:33:03Z"

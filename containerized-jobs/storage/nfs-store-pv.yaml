@@ -1,0 +1,50 @@
+# NFS PV/PVC: rs-sfo2-store (VPC-internal NFS, native K8s volume)
+#
+# The cluster sits in the same VPC as the server (sfo2, 10.120.0.0/20); the server-side exports
+# already cover that range, so no server-side change is needed. Adjust the server IP/path below
+# to your own NFS server when reusing this file.
+#
+# Approach: native nfs volume type (built into K8s, kubelet mounts directly, no CSI driver) --
+#   the simple answer for a single fixed server export. Semantics vs csi-s3: full POSIX
+#   (atomic rename / file locks), exec bits preserved, host-level shared mount (strong
+#   consistency across pods, no per-pod cache lag). Caveat: with `hard` mounts, if the server
+#   dies, pod IO hangs instead of erroring -- watch store reachability.
+#
+# Namespace: a PVC only serves pods in its own namespace -- this pair lives in default ns for
+#   verification; a future Slurm cluster (its own ns) mounting the same server needs its own
+#   PV/PVC pair (same server/path, a different name; one PV binds exactly one PVC).
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nfs-store
+spec:
+  capacity:
+    storage: 280Gi
+  accessModes:
+    - ReadWriteMany               # NFS is naturally multi-client; many pods mount simultaneously
+  persistentVolumeReclaimPolicy: Retain
+  mountOptions:
+    - nfsvers=4.1                 # v4.1: session + lock recovery
+    - hard                        # server hiccups do not kill the mount; mandatory for training workloads
+    - rsize=1048576
+    - wsize=1048576               # NFSv4 large-block upper bound: 1MB
+    - timeo=150                   # hard-mode retry after 15s (unit: 0.1s)
+    - retrans=3
+    - tcp
+  nfs:
+    server: 10.120.0.4            # VPC-internal address (never the public IP -- the firewall only allows the deployer)
+    path: /srv/nfs
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nfs-store
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 280Gi
+  storageClassName: ""            # static binding: bypasses every SC's dynamic provisioning
+  volumeName: nfs-store            # binds directly to the PV above

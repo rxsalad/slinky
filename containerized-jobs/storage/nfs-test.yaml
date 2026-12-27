@@ -1,0 +1,52 @@
+# NFS quick verification: one pod each on a CPU and a GPU node mounting nfs-store, cross-read/write
+#
+# Usage: apply, wait for both pods Ready, have each write a file, then cat the other's file from each.
+# Checks: 1) both node types can mount (kubelet's mount.nfs was installed by the DaemonSet)
+#         2) writes are immediately visible (NFS strong consistency, no S3-style cache lag)
+#         3) exec bits work (NFS preserves them)
+# Delete after use (kubectl delete -f storage/nfs-test.yaml); remove the test files first.
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nfs-test-cpu
+  labels:
+    app: nfs-test
+spec:
+  nodeSelector:
+    doks.digitalocean.com/node-pool: rs-cpu-pool
+  containers:
+    - name: test
+      image: busybox:1.36
+      command: ["sh", "-c", "sleep infinity"]
+      volumeMounts:
+        - name: nfs
+          mountPath: /nfs
+  volumes:
+    - name: nfs
+      persistentVolumeClaim:
+        claimName: nfs-store
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nfs-test-gpu
+  labels:
+    app: nfs-test
+spec:
+  nodeSelector:
+    doks.digitalocean.com/gpu-brand: amd
+  tolerations:
+    - key: amd.com/gpu
+      operator: Exists
+  containers:
+    - name: test
+      image: busybox:1.36
+      command: ["sh", "-c", "sleep infinity"]
+      volumeMounts:
+        - name: nfs
+          mountPath: /nfs
+  volumes:
+    - name: nfs
+      persistentVolumeClaim:
+        claimName: nfs-store

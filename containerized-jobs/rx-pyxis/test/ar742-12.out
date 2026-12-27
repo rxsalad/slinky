@@ -1,0 +1,6 @@
+MI350X 8-GPU allreduce 16 GiB x 5 iters:
+  time/iter: 76.3 ms
+  algbw: 209.71 GiB/s
+  busbw:  367.00 GiB/s
+  sample: 1179648.0（期望 36.0）
+MI350X 8-GPU OK

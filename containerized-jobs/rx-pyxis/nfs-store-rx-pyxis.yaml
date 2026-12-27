@@ -1,0 +1,41 @@
+# NFS PV/PVC pair dedicated to rx-pyxis: same server/path as storage/nfs-store-pv.yaml, different names
+#
+# One PV binds exactly one PVC -- the default-ns pair (nfs-store) is already taken, so the Slurm
+# cluster (rx-pyxis ns) needs its own pair to mount the same NFS server. PV/PVC names carry the
+# cluster name; every future cluster creates its own pair.
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: nfs-store-rx-pyxis
+spec:
+  capacity:
+    storage: 280Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  mountOptions:
+    - nfsvers=4.1
+    - hard
+    - rsize=1048576
+    - wsize=1048576
+    - timeo=150
+    - retrans=3
+    - tcp
+  nfs:
+    server: 10.120.0.4            # VPC-internal address
+    path: /srv/nfs
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: nfs-store-rx-pyxis
+  namespace: rx-pyxis
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 280Gi
+  storageClassName: ""            # static binding
+  volumeName: nfs-store-rx-pyxis

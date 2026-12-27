@@ -1,0 +1,6 @@
+renderD: 64, uverbs: 8, kfd: 1
+device_count: 4（作业只申请了 4 张）
+  cuda:0: OK
+  cuda:1: OK
+  cuda:2: OK
+  cuda:3: OK

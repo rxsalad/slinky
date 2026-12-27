@@ -1,0 +1,122 @@
+# Runtime export (2026-12-27, "kubectl get -o yaml" verbatim; for reference only, DO NOT apply)
+apiVersion: slinky.slurm.net/v1beta1
+kind: NodeSet
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/networks: default/roce-net-fabric0@fabric0, default/roce-net-fabric1@fabric1,
+      default/roce-net-fabric2@fabric2, default/roce-net-fabric3@fabric3, default/roce-net-fabric4@fabric4,
+      default/roce-net-fabric5@fabric5, default/roce-net-fabric6@fabric6, default/roce-net-fabric7@fabric7
+    meta.helm.sh/release-name: rx-pyxis
+    meta.helm.sh/release-namespace: rx-pyxis
+  creationTimestamp: "2026-12-27T00:33:01Z"
+  generation: 1
+  labels:
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: slurm
+    app.kubernetes.io/version: "26.05"
+    helm.sh/chart: slurm-1.2.4
+  name: rx-pyxis-slurm-worker-mi325x8
+  namespace: rx-pyxis
+  resourceVersion: "125135"
+  uid: 6bc29f9b-4c26-4f7d-9b6f-59638482cbc6
+spec:
+  controllerRef:
+    name: rx-pyxis-slurm
+  extraConf: Features=mi325x Gres=gpu:mi325x:8
+  logfile:
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+    resources: {}
+  ordinalPadding: 0
+  oversubscribeNode: false
+  partition:
+    config: MaxTime=UNLIMITED State=UP
+    enabled: true
+  pinToNode: false
+  pruneSlurmNodeRecords: Never
+  replicas: 2
+  revisionHistoryLimit: 0
+  scalingMode: StatefulSet
+  slurmd:
+    args: []
+    env: []
+    image: ghcr.io/slinkyproject/slurmd-pyxis:26.05-ubuntu26.04
+    imagePullPolicy: IfNotPresent
+    lifecycle: {}
+    resources:
+      limits:
+        amd.com/gpu: 8
+        rdma/fabric0: 100
+        rdma/fabric1: 100
+        rdma/fabric2: 100
+        rdma/fabric3: 100
+        rdma/fabric4: 100
+        rdma/fabric5: 100
+        rdma/fabric6: 100
+        rdma/fabric7: 100
+      requests:
+        amd.com/gpu: 8
+        rdma/fabric0: 100
+        rdma/fabric1: 100
+        rdma/fabric2: 100
+        rdma/fabric3: 100
+        rdma/fabric4: 100
+        rdma/fabric5: 100
+        rdma/fabric6: 100
+        rdma/fabric7: 100
+    volumeMounts:
+    - mountPath: /shared
+      name: shared
+    - mountPath: /dev/shm
+      name: shm
+  template:
+    metadata:
+      annotations:
+        k8s.v1.cni.cncf.io/networks: default/roce-net-fabric0@fabric0, default/roce-net-fabric1@fabric1,
+          default/roce-net-fabric2@fabric2, default/roce-net-fabric3@fabric3, default/roce-net-fabric4@fabric4,
+          default/roce-net-fabric5@fabric5, default/roce-net-fabric6@fabric6, default/roce-net-fabric7@fabric7
+      labels:
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: slurm
+        app.kubernetes.io/version: "26.05"
+        helm.sh/chart: slurm-1.2.4
+    spec:
+      affinity: {}
+      hostname: mi325x8-
+      imagePullSecrets: null
+      initContainers: []
+      nodeSelector:
+        doks.digitalocean.com/gpu-model: mi325x
+        kubernetes.io/os: linux
+      priorityClassName: ""
+      resources: {}
+      tolerations:
+      - effect: NoSchedule
+        key: amd.com/gpu
+        operator: Exists
+      volumes:
+      - name: shared
+        persistentVolumeClaim:
+          claimName: nfs-store-rx-pyxis
+      - emptyDir:
+          medium: Memory
+          sizeLimit: 64Gi
+        name: shm
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 25%
+    scheduledUpdate:
+      duration: 30m
+    type: RollingUpdate
+  workloadDisruptionProtection: true
+status:
+  availableReplicas: 2
+  collisionCount: 0
+  desired: 2
+  nodeSetHash: cfb5b7bdb
+  observedGeneration: 1
+  readyReplicas: 2
+  replicas: 2
+  selector: app.kubernetes.io/instance=rx-pyxis-slurm-worker-mi325x8,app.kubernetes.io/name=slurmd
+  slurmIdle: 2
+  updatedReplicas: 2

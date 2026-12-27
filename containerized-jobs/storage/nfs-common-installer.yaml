@@ -1,0 +1,58 @@
+# nfs-common auto-install DaemonSet (all-nodes variant)
+#
+# Why: kubelet mounts native NFS PVs by running `mount -t nfs` on the host, which requires
+#   nfs-common (the mount.nfs helper + RPC client stack) on the host -- DO node images do not
+#   ship it. New/replaced nodes lack it, and pods scheduled there get stuck in
+#   ContainerCreating (events: "MountVolume.SetUp failed: mount: unknown filesystem type 'nfs'").
+#   Same pattern as ssh-pubkey-installer: apt install over the network -> write a flag file -> idle.
+#
+# Idempotent: writes /var/lib/.nfs-common-installed when done; existing installs no-op (~2s).
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: nfs-common-installer
+  namespace: kube-system
+  labels:
+    app: nfs-common-installer
+spec:
+  selector:
+    matchLabels:
+      app: nfs-common-installer
+  template:
+    metadata:
+      labels:
+        app: nfs-common-installer
+    spec:
+      tolerations:
+        - operator: Exists                      # all taints (incl. GPU taint, not-ready)
+      hostNetwork: true
+      hostPID: false
+      restartPolicy: Always
+      containers:
+        - name: installer
+          image: debian:bookworm-slim
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              FLAG=/var/lib/.nfs-common-installed
+              if [ ! -f "$FLAG" ]; then
+                echo "installing nfs-common..."
+                apt-get update -qq && apt-get install -y -qq nfs-common
+                touch "$FLAG"
+                echo "nfs-common installed on $(hostname)"
+              else
+                echo "nfs-common already installed"
+              fi
+              sleep infinity          # stay resident: avoids the exit 0 -> restartPolicy Always restart loop
+          volumeMounts:
+            - name: varlib
+              mountPath: /var/lib                    # flag file persists on the host; pod restarts do not reinstall
+          securityContext:
+            privileged: true                         # needs to leave a trace on the host filesystem (the flag file)
+      volumes:
+        - name: varlib
+          hostPath:
+            path: /var/lib
+            type: Directory

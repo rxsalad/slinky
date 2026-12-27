@@ -1,0 +1,25 @@
+# NAD passthrough verification: one temporary pod on a GPU node attaching all 8 fabric NADs
+#
+# Checks: `ip link` inside the pod shows fabric0~7 (host-device moves the host NICs entirely
+# into the pod network stack). The annotation uses <NAD-name>@<iface-name> to keep the host
+# naming; pod and NADs are both in the default ns, so no ns prefix is needed.
+# Delete after use (kubectl delete -f rdma/nad-test.yaml).
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nad-test
+  annotations:
+    k8s.v1.cni.cncf.io/networks: >-
+      roce-net-fabric0@fabric0,roce-net-fabric1@fabric1,roce-net-fabric2@fabric2,roce-net-fabric3@fabric3,
+      roce-net-fabric4@fabric4,roce-net-fabric5@fabric5,roce-net-fabric6@fabric6,roce-net-fabric7@fabric7
+spec:
+  nodeSelector:
+    doks.digitalocean.com/gpu-brand: amd
+  tolerations:
+    - key: amd.com/gpu
+      operator: Exists
+  containers:
+    - name: test
+      image: busybox:1.36
+      command: ["sh", "-c", "sleep infinity"]

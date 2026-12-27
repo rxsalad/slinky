@@ -1,0 +1,2069 @@
+# Runtime export (2026-12-27, "kubectl get -o yaml" verbatim; for reference only, DO NOT apply)
+apiVersion: v1
+kind: Pod
+metadata:
+  annotations:
+    k8s.v1.cni.cncf.io/network-status: |-
+      [{
+          "name": "cilium",
+          "interface": "eth0",
+          "ips": [
+              "10.152.1.46"
+          ],
+          "mac": "1a:5c:0b:b5:b2:e8",
+          "default": true,
+          "dns": {},
+          "gateway": [
+              "10.152.1.94"
+          ]
+      },{
+          "name": "default/roce-net-fabric0",
+          "interface": "fabric0",
+          "mac": "7e:8c:09:5e:4f:38",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric1",
+          "interface": "fabric1",
+          "mac": "7e:8c:09:5e:59:e0",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric2",
+          "interface": "fabric2",
+          "mac": "e2:9d:73:8f:cf:02",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric3",
+          "interface": "fabric3",
+          "mac": "e2:9d:73:8f:cd:e2",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric4",
+          "interface": "fabric4",
+          "mac": "e2:9d:73:8f:cf:9a",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric5",
+          "interface": "fabric5",
+          "mac": "52:00:e6:9c:50:f6",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric6",
+          "interface": "fabric6",
+          "mac": "a2:88:c2:74:de:72",
+          "dns": {}
+      },{
+          "name": "default/roce-net-fabric7",
+          "interface": "fabric7",
+          "mac": "52:00:e6:b9:16:ce",
+          "dns": {}
+      }]
+    k8s.v1.cni.cncf.io/networks: default/roce-net-fabric0@fabric0, default/roce-net-fabric1@fabric1,
+      default/roce-net-fabric2@fabric2, default/roce-net-fabric3@fabric3, default/roce-net-fabric4@fabric4,
+      default/roce-net-fabric5@fabric5, default/roce-net-fabric6@fabric6, default/roce-net-fabric7@fabric7
+    kubectl.kubernetes.io/default-container: slurmd
+    meta.helm.sh/release-name: rx-pyxis
+    meta.helm.sh/release-namespace: rx-pyxis
+    slinky.slurm.net/sshd-conf-hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    slinky.slurm.net/sssd-conf-hash: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+    topology.slinky.slurm.net/spec: ""
+  creationTimestamp: "2026-12-27T00:34:02Z"
+  generateName: rx-pyxis-slurm-worker-mi325x8-
+  generation: 1
+  labels:
+    app.kubernetes.io/component: worker
+    app.kubernetes.io/instance: rx-pyxis-slurm-worker-mi325x8
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/name: slurmd
+    app.kubernetes.io/part-of: slurm
+    app.kubernetes.io/version: "26.05"
+    controller.kubernetes.io/hash: cfb5b7bdb
+    helm.sh/chart: slurm-1.2.4
+    nodeset.slinky.slurm.net/pod-hostname: mi325x8-0
+    nodeset.slinky.slurm.net/pod-index: "0"
+    nodeset.slinky.slurm.net/pod-name: rx-pyxis-slurm-worker-mi325x8-0
+    nodeset.slinky.slurm.net/scaling-mode: StatefulSet
+    slinky.slurm.net/cluster: rx-pyxis-slurm
+    topology.kubernetes.io/region: sfo2
+  name: rx-pyxis-slurm-worker-mi325x8-0
+  namespace: rx-pyxis
+  ownerReferences:
+  - apiVersion: slinky.slurm.net/v1beta1
+    blockOwnerDeletion: true
+    controller: true
+    kind: NodeSet
+    name: rx-pyxis-slurm-worker-mi325x8
+    uid: 6bc29f9b-4c26-4f7d-9b6f-59638482cbc6
+  resourceVersion: "128375"
+  uid: 0ba1eb10-ec9c-4025-86f1-8df36b66a2d3
+spec:
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchExpressions:
+          - key: app.kubernetes.io/name
+            operator: In
+            values:
+            - slurmd
+        topologyKey: kubernetes.io/hostname
+  automountServiceAccountToken: false
+  containers:
+  - args:
+    - -Z
+    - --conf-server
+    - rx-pyxis-slurm-controller.rx-pyxis:6817
+    - --conf
+    - '''Features=mi325x8,mi325x Gres=gpu:mi325x:8'''
+    env:
+    - name: POD_TOPOLOGY
+      valueFrom:
+        fieldRef:
+          apiVersion: v1
+          fieldPath: metadata.annotations['topology.slinky.slurm.net/spec']
+    - name: POD_CPUS
+      value: "0"
+    - name: POD_MEMORY
+      value: "0"
+    image: ghcr.io/slinkyproject/slurmd-pyxis:26.05-ubuntu26.04
+    imagePullPolicy: IfNotPresent
+    lifecycle:
+      preStop:
+        exec:
+          command:
+          - /usr/bin/sh
+          - -c
+          - 'scontrol update nodename=$(hostname) state=down reason=''slurm-operator:
+            Pod is terminating''; scontrol update nodename=$(hostname) state=drain
+            reason=''slurm-operator: Pod is terminating'';'
+    livenessProbe:
+      failureThreshold: 6
+      httpGet:
+        path: /livez
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    name: slurmd
+    ports:
+    - containerPort: 6818
+      name: slurmd
+      protocol: TCP
+    readinessProbe:
+      failureThreshold: 3
+      httpGet:
+        path: /readyz
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    resources:
+      limits:
+        amd.com/gpu: "8"
+        rdma/fabric0: "100"
+        rdma/fabric1: "100"
+        rdma/fabric2: "100"
+        rdma/fabric3: "100"
+        rdma/fabric4: "100"
+        rdma/fabric5: "100"
+        rdma/fabric6: "100"
+        rdma/fabric7: "100"
+      requests:
+        amd.com/gpu: "8"
+        rdma/fabric0: "100"
+        rdma/fabric1: "100"
+        rdma/fabric2: "100"
+        rdma/fabric3: "100"
+        rdma/fabric4: "100"
+        rdma/fabric5: "100"
+        rdma/fabric6: "100"
+        rdma/fabric7: "100"
+    securityContext:
+      capabilities:
+        add:
+        - BPF
+        - NET_ADMIN
+        - SYS_ADMIN
+        - SYS_RESOURCE
+        - SYS_NICE
+      privileged: true
+    startupProbe:
+      failureThreshold: 6
+      httpGet:
+        path: /livez
+        port: slurmd
+        scheme: HTTP
+      periodSeconds: 10
+      successThreshold: 1
+      timeoutSeconds: 1
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /shared
+      name: shared
+    - mountPath: /dev/shm
+      name: shm
+    - mountPath: /etc/slurm
+      name: slurm-etc
+      readOnly: true
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+    - mountPath: /var/spool/slurmd
+      name: slurmd-spool
+  dnsConfig:
+    searches:
+    - slurm-workers-rx-pyxis-slurm.rx-pyxis.svc.cluster.local
+  dnsPolicy: ClusterFirst
+  enableServiceLinks: false
+  hostname: mi325x8-0
+  initContainers:
+  - command:
+    - sh
+    - -c
+    - "#!/usr/bin/env sh\n# SPDX-FileCopyrightText: Copyright (C) SchedMD LLC.\n#
+      SPDX-License-Identifier: Apache-2.0\n\nset -eu\n\nSOCKET=\"${SOCKET:-\"/tmp/logfile.log\"}\"\n\ntrap
+      \"exit 0\" TERM\ntrap \"exit 1\" INT HUP\n\nmkdir -v -p \"$(dirname \"$SOCKET\")\"\nif
+      ! [ -p \"$SOCKET\" ]; then\n\trm -f \"$SOCKET\"\n\tmkfifo -m 777 \"$SOCKET\"\nfi\n\nwhile
+      true; do\n\tcat \"$SOCKET\" || true\n\tsleep 1\ndone\n"
+    env:
+    - name: SOCKET
+      value: /var/log/slurm/slurmd.log
+    image: docker.io/library/alpine:latest
+    imagePullPolicy: IfNotPresent
+    name: logfile
+    resources: {}
+    restartPolicy: Always
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+  nodeName: rs-mi325x8-pool-3l0ym1
+  nodeSelector:
+    doks.digitalocean.com/gpu-model: mi325x
+    kubernetes.io/os: linux
+  preemptionPolicy: PreemptLowerPriority
+  priority: 0
+  restartPolicy: Always
+  schedulerName: default-scheduler
+  securityContext: {}
+  serviceAccount: default
+  serviceAccountName: default
+  subdomain: slurm-workers-rx-pyxis-slurm
+  terminationGracePeriodSeconds: 30
+  tolerations:
+  - effect: NoSchedule
+    key: amd.com/gpu
+    operator: Exists
+  - effect: NoExecute
+    key: node.kubernetes.io/not-ready
+    operator: Exists
+    tolerationSeconds: 300
+  - effect: NoExecute
+    key: node.kubernetes.io/unreachable
+    operator: Exists
+    tolerationSeconds: 300
+  volumes:
+  - name: shared
+    persistentVolumeClaim:
+      claimName: nfs-store-rx-pyxis
+  - emptyDir:
+      medium: Memory
+      sizeLimit: 64Gi
+    name: shm
+  - name: slurm-etc
+    projected:
+      defaultMode: 384
+      sources:
+      - secret:
+          items:
+          - key: slurm.key
+            path: slurm.key
+          name: rx-pyxis-slurm-auth-slurm
+  - emptyDir:
+      medium: Memory
+    name: slurm-logfile
+  - emptyDir: {}
+    name: slurmd-spool
+status:
+  allocatedResources:
+    amd.com/gpu: "8"
+    rdma/fabric0: "100"
+    rdma/fabric1: "100"
+    rdma/fabric2: "100"
+    rdma/fabric3: "100"
+    rdma/fabric4: "100"
+    rdma/fabric5: "100"
+    rdma/fabric6: "100"
+    rdma/fabric7: "100"
+  conditions:
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:34:18Z"
+    status: "True"
+    type: SlurmNodeStateIdle
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:34:06Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodReadyToStartContainers
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:34:07Z"
+    observedGeneration: 1
+    status: "True"
+    type: Initialized
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:34:24Z"
+    observedGeneration: 1
+    status: "True"
+    type: Ready
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:34:24Z"
+    observedGeneration: 1
+    status: "True"
+    type: ContainersReady
+  - lastProbeTime: null
+    lastTransitionTime: "2026-12-27T00:34:02Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodScheduled
+  containerStatuses:
+  - allocatedResources:
+      amd.com/gpu: "8"
+      rdma/fabric0: "100"
+      rdma/fabric1: "100"
+      rdma/fabric2: "100"
+      rdma/fabric3: "100"
+      rdma/fabric4: "100"
+      rdma/fabric5: "100"
+      rdma/fabric6: "100"
+      rdma/fabric7: "100"
+    allocatedResourcesStatus:
+    - name: rdma/fabric5
+      resources:
+      - health: Healthy
+        resourceID: "46"
+      - health: Healthy
+        resourceID: "48"
+      - health: Healthy
+        resourceID: "71"
+      - health: Healthy
+        resourceID: "49"
+      - health: Healthy
+        resourceID: "13"
+      - health: Healthy
+        resourceID: "81"
+      - health: Healthy
+        resourceID: "41"
+      - health: Healthy
+        resourceID: "60"
+      - health: Healthy
+        resourceID: "9"
+      - health: Healthy
+        resourceID: "38"
+      - health: Healthy
+        resourceID: "72"
+      - health: Healthy
+        resourceID: "80"
+      - health: Healthy
+        resourceID: "85"
+      - health: Healthy
+        resourceID: "3"
+      - health: Healthy
+        resourceID: "4"
+      - health: Healthy
+        resourceID: "69"
+      - health: Healthy
+        resourceID: "59"
+      - health: Healthy
+        resourceID: "62"
+      - health: Healthy
+        resourceID: "21"
+      - health: Healthy
+        resourceID: "82"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "58"
+      - health: Healthy
+        resourceID: "95"
+      - health: Healthy
+        resourceID: "1"
+      - health: Healthy
+        resourceID: "23"
+      - health: Healthy
+        resourceID: "61"
+      - health: Healthy
+        resourceID: "11"
+      - health: Healthy
+        resourceID: "50"
+      - health: Healthy
+        resourceID: "77"
+      - health: Healthy
+        resourceID: "55"
+      - health: Healthy
+        resourceID: "89"
+      - health: Healthy
+        resourceID: "0"
+      - health: Healthy
+        resourceID: "28"
+      - health: Healthy
+        resourceID: "87"
+      - health: Healthy
+        resourceID: "12"
+      - health: Healthy
+        resourceID: "42"
+      - health: Healthy
+        resourceID: "65"
+      - health: Healthy
+        resourceID: "91"
+      - health: Healthy
+        resourceID: "19"
+      - health: Healthy
+        resourceID: "66"
+      - health: Healthy
+        resourceID: "8"
+      - health: Healthy
+        resourceID: "27"
+      - health: Healthy
+        resourceID: "22"
+      - health: Healthy
+        resourceID: "57"
+      - health: Healthy
+        resourceID: "30"
+      - health: Healthy
+        resourceID: "76"
+      - health: Healthy
+        resourceID: "20"
+      - health: Healthy
+        resourceID: "37"
+      - health: Healthy
+        resourceID: "44"
+      - health: Healthy
+        resourceID: "79"
+      - health: Healthy
+        resourceID: "7"
+      - health: Healthy
+        resourceID: "17"
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "34"
+      - health: Healthy
+        resourceID: "10"
+      - health: Healthy
+        resourceID: "15"
+      - health: Healthy
+        resourceID: "98"
+      - health: Healthy
+        resourceID: "35"
+      - health: Healthy
+        resourceID: "99"
+      - health: Healthy
+        resourceID: "64"
+      - health: Healthy
+        resourceID: "67"
+      - health: Healthy
+        resourceID: "83"
+      - health: Healthy
+        resourceID: "68"
+      - health: Healthy
+        resourceID: "14"
+      - health: Healthy
+        resourceID: "47"
+      - health: Healthy
+        resourceID: "53"
+      - health: Healthy
+        resourceID: "73"
+      - health: Healthy
+        resourceID: "25"
+      - health: Healthy
+        resourceID: "70"
+      - health: Healthy
+        resourceID: "39"
+      - health: Healthy
+        resourceID: "75"
+      - health: Healthy
+        resourceID: "88"
+      - health: Healthy
+        resourceID: "26"
+      - health: Healthy
+        resourceID: "29"
+      - health: Healthy
+        resourceID: "6"
+      - health: Healthy
+        resourceID: "51"
+      - health: Healthy
+        resourceID: "92"
+      - health: Healthy
+        resourceID: "90"
+      - health: Healthy
+        resourceID: "5"
+      - health: Healthy
+        resourceID: "56"
+      - health: Healthy
+        resourceID: "36"
+      - health: Healthy
+        resourceID: "24"
+      - health: Healthy
+        resourceID: "45"
+      - health: Healthy
+        resourceID: "86"
+      - health: Healthy
+        resourceID: "97"
+      - health: Healthy
+        resourceID: "74"
+      - health: Healthy
+        resourceID: "52"
+      - health: Healthy
+        resourceID: "33"
+      - health: Healthy
+        resourceID: "18"
+      - health: Healthy
+        resourceID: "40"
+      - health: Healthy
+        resourceID: "63"
+      - health: Healthy
+        resourceID: "78"
+      - health: Healthy
+        resourceID: "96"
+      - health: Healthy
+        resourceID: "84"
+      - health: Healthy
+        resourceID: "31"
+      - health: Healthy
+        resourceID: "54"
+      - health: Healthy
+        resourceID: "2"
+      - health: Healthy
+        resourceID: "94"
+      - health: Healthy
+        resourceID: "93"
+      - health: Healthy
+        resourceID: "43"
+    - name: rdma/fabric2
+      resources:
+      - health: Healthy
+        resourceID: "3"
+      - health: Healthy
+        resourceID: "62"
+      - health: Healthy
+        resourceID: "7"
+      - health: Healthy
+        resourceID: "26"
+      - health: Healthy
+        resourceID: "57"
+      - health: Healthy
+        resourceID: "45"
+      - health: Healthy
+        resourceID: "21"
+      - health: Healthy
+        resourceID: "6"
+      - health: Healthy
+        resourceID: "67"
+      - health: Healthy
+        resourceID: "22"
+      - health: Healthy
+        resourceID: "30"
+      - health: Healthy
+        resourceID: "17"
+      - health: Healthy
+        resourceID: "73"
+      - health: Healthy
+        resourceID: "12"
+      - health: Healthy
+        resourceID: "9"
+      - health: Healthy
+        resourceID: "95"
+      - health: Healthy
+        resourceID: "75"
+      - health: Healthy
+        resourceID: "72"
+      - health: Healthy
+        resourceID: "51"
+      - health: Healthy
+        resourceID: "34"
+      - health: Healthy
+        resourceID: "37"
+      - health: Healthy
+        resourceID: "97"
+      - health: Healthy
+        resourceID: "58"
+      - health: Healthy
+        resourceID: "84"
+      - health: Healthy
+        resourceID: "28"
+      - health: Healthy
+        resourceID: "20"
+      - health: Healthy
+        resourceID: "0"
+      - health: Healthy
+        resourceID: "4"
+      - health: Healthy
+        resourceID: "10"
+      - health: Healthy
+        resourceID: "56"
+      - health: Healthy
+        resourceID: "48"
+      - health: Healthy
+        resourceID: "71"
+      - health: Healthy
+        resourceID: "90"
+      - health: Healthy
+        resourceID: "54"
+      - health: Healthy
+        resourceID: "70"
+      - health: Healthy
+        resourceID: "25"
+      - health: Healthy
+        resourceID: "69"
+      - health: Healthy
+        resourceID: "41"
+      - health: Healthy
+        resourceID: "11"
+      - health: Healthy
+        resourceID: "82"
+      - health: Healthy
+        resourceID: "15"
+      - health: Healthy
+        resourceID: "49"
+      - health: Healthy
+        resourceID: "36"
+      - health: Healthy
+        resourceID: "5"
+      - health: Healthy
+        resourceID: "86"
+      - health: Healthy
+        resourceID: "1"
+      - health: Healthy
+        resourceID: "68"
+      - health: Healthy
+        resourceID: "78"
+      - health: Healthy
+        resourceID: "66"
+      - health: Healthy
+        resourceID: "52"
+      - health: Healthy
+        resourceID: "29"
+      - health: Healthy
+        resourceID: "88"
+      - health: Healthy
+        resourceID: "23"
+      - health: Healthy
+        resourceID: "33"
+      - health: Healthy
+        resourceID: "19"
+      - health: Healthy
+        resourceID: "18"
+      - health: Healthy
+        resourceID: "93"
+      - health: Healthy
+        resourceID: "85"
+      - health: Healthy
+        resourceID: "38"
+      - health: Healthy
+        resourceID: "24"
+      - health: Healthy
+        resourceID: "83"
+      - health: Healthy
+        resourceID: "59"
+      - health: Healthy
+        resourceID: "79"
+      - health: Healthy
+        resourceID: "80"
+      - health: Healthy
+        resourceID: "14"
+      - health: Healthy
+        resourceID: "44"
+      - health: Healthy
+        resourceID: "8"
+      - health: Healthy
+        resourceID: "2"
+      - health: Healthy
+        resourceID: "27"
+      - health: Healthy
+        resourceID: "43"
+      - health: Healthy
+        resourceID: "92"
+      - health: Healthy
+        resourceID: "53"
+      - health: Healthy
+        resourceID: "46"
+      - health: Healthy
+        resourceID: "74"
+      - health: Healthy
+        resourceID: "99"
+      - health: Healthy
+        resourceID: "39"
+      - health: Healthy
+        resourceID: "98"
+      - health: Healthy
+        resourceID: "31"
+      - health: Healthy
+        resourceID: "40"
+      - health: Healthy
+        resourceID: "60"
+      - health: Healthy
+        resourceID: "87"
+      - health: Healthy
+        resourceID: "81"
+      - health: Healthy
+        resourceID: "94"
+      - health: Healthy
+        resourceID: "64"
+      - health: Healthy
+        resourceID: "35"
+      - health: Healthy
+        resourceID: "76"
+      - health: Healthy
+        resourceID: "50"
+      - health: Healthy
+        resourceID: "96"
+      - health: Healthy
+        resourceID: "63"
+      - health: Healthy
+        resourceID: "47"
+      - health: Healthy
+        resourceID: "65"
+      - health: Healthy
+        resourceID: "42"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "77"
+      - health: Healthy
+        resourceID: "61"
+      - health: Healthy
+        resourceID: "55"
+      - health: Healthy
+        resourceID: "91"
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "13"
+      - health: Healthy
+        resourceID: "89"
+    - name: rdma/fabric7
+      resources:
+      - health: Healthy
+        resourceID: "40"
+      - health: Healthy
+        resourceID: "78"
+      - health: Healthy
+        resourceID: "31"
+      - health: Healthy
+        resourceID: "45"
+      - health: Healthy
+        resourceID: "94"
+      - health: Healthy
+        resourceID: "60"
+      - health: Healthy
+        resourceID: "34"
+      - health: Healthy
+        resourceID: "70"
+      - health: Healthy
+        resourceID: "46"
+      - health: Healthy
+        resourceID: "13"
+      - health: Healthy
+        resourceID: "58"
+      - health: Healthy
+        resourceID: "27"
+      - health: Healthy
+        resourceID: "52"
+      - health: Healthy
+        resourceID: "21"
+      - health: Healthy
+        resourceID: "19"
+      - health: Healthy
+        resourceID: "86"
+      - health: Healthy
+        resourceID: "83"
+      - health: Healthy
+        resourceID: "29"
+      - health: Healthy
+        resourceID: "41"
+      - health: Healthy
+        resourceID: "22"
+      - health: Healthy
+        resourceID: "99"
+      - health: Healthy
+        resourceID: "56"
+      - health: Healthy
+        resourceID: "18"
+      - health: Healthy
+        resourceID: "80"
+      - health: Healthy
+        resourceID: "88"
+      - health: Healthy
+        resourceID: "11"
+      - health: Healthy
+        resourceID: "87"
+      - health: Healthy
+        resourceID: "2"
+      - health: Healthy
+        resourceID: "89"
+      - health: Healthy
+        resourceID: "84"
+      - health: Healthy
+        resourceID: "57"
+      - health: Healthy
+        resourceID: "91"
+      - health: Healthy
+        resourceID: "17"
+      - health: Healthy
+        resourceID: "71"
+      - health: Healthy
+        resourceID: "95"
+      - health: Healthy
+        resourceID: "15"
+      - health: Healthy
+        resourceID: "8"
+      - health: Healthy
+        resourceID: "98"
+      - health: Healthy
+        resourceID: "81"
+      - health: Healthy
+        resourceID: "36"
+      - health: Healthy
+        resourceID: "62"
+      - health: Healthy
+        resourceID: "96"
+      - health: Healthy
+        resourceID: "7"
+      - health: Healthy
+        resourceID: "72"
+      - health: Healthy
+        resourceID: "64"
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "5"
+      - health: Healthy
+        resourceID: "14"
+      - health: Healthy
+        resourceID: "68"
+      - health: Healthy
+        resourceID: "9"
+      - health: Healthy
+        resourceID: "65"
+      - health: Healthy
+        resourceID: "77"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "75"
+      - health: Healthy
+        resourceID: "48"
+      - health: Healthy
+        resourceID: "74"
+      - health: Healthy
+        resourceID: "38"
+      - health: Healthy
+        resourceID: "42"
+      - health: Healthy
+        resourceID: "66"
+      - health: Healthy
+        resourceID: "43"
+      - health: Healthy
+        resourceID: "35"
+      - health: Healthy
+        resourceID: "10"
+      - health: Healthy
+        resourceID: "85"
+      - health: Healthy
+        resourceID: "20"
+      - health: Healthy
+        resourceID: "93"
+      - health: Healthy
+        resourceID: "73"
+      - health: Healthy
+        resourceID: "4"
+      - health: Healthy
+        resourceID: "25"
+      - health: Healthy
+        resourceID: "54"
+      - health: Healthy
+        resourceID: "33"
+      - health: Healthy
+        resourceID: "44"
+      - health: Healthy
+        resourceID: "49"
+      - health: Healthy
+        resourceID: "82"
+      - health: Healthy
+        resourceID: "97"
+      - health: Healthy
+        resourceID: "61"
+      - health: Healthy
+        resourceID: "30"
+      - health: Healthy
+        resourceID: "79"
+      - health: Healthy
+        resourceID: "0"
+      - health: Healthy
+        resourceID: "47"
+      - health: Healthy
+        resourceID: "28"
+      - health: Healthy
+        resourceID: "69"
+      - health: Healthy
+        resourceID: "53"
+      - health: Healthy
+        resourceID: "39"
+      - health: Healthy
+        resourceID: "3"
+      - health: Healthy
+        resourceID: "76"
+      - health: Healthy
+        resourceID: "90"
+      - health: Healthy
+        resourceID: "50"
+      - health: Healthy
+        resourceID: "12"
+      - health: Healthy
+        resourceID: "6"
+      - health: Healthy
+        resourceID: "51"
+      - health: Healthy
+        resourceID: "63"
+      - health: Healthy
+        resourceID: "1"
+      - health: Healthy
+        resourceID: "59"
+      - health: Healthy
+        resourceID: "55"
+      - health: Healthy
+        resourceID: "24"
+      - health: Healthy
+        resourceID: "67"
+      - health: Healthy
+        resourceID: "23"
+      - health: Healthy
+        resourceID: "37"
+      - health: Healthy
+        resourceID: "26"
+      - health: Healthy
+        resourceID: "92"
+    - name: rdma/fabric3
+      resources:
+      - health: Healthy
+        resourceID: "13"
+      - health: Healthy
+        resourceID: "17"
+      - health: Healthy
+        resourceID: "55"
+      - health: Healthy
+        resourceID: "38"
+      - health: Healthy
+        resourceID: "20"
+      - health: Healthy
+        resourceID: "6"
+      - health: Healthy
+        resourceID: "72"
+      - health: Healthy
+        resourceID: "93"
+      - health: Healthy
+        resourceID: "3"
+      - health: Healthy
+        resourceID: "42"
+      - health: Healthy
+        resourceID: "63"
+      - health: Healthy
+        resourceID: "11"
+      - health: Healthy
+        resourceID: "83"
+      - health: Healthy
+        resourceID: "35"
+      - health: Healthy
+        resourceID: "40"
+      - health: Healthy
+        resourceID: "4"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "24"
+      - health: Healthy
+        resourceID: "39"
+      - health: Healthy
+        resourceID: "68"
+      - health: Healthy
+        resourceID: "5"
+      - health: Healthy
+        resourceID: "19"
+      - health: Healthy
+        resourceID: "98"
+      - health: Healthy
+        resourceID: "85"
+      - health: Healthy
+        resourceID: "97"
+      - health: Healthy
+        resourceID: "27"
+      - health: Healthy
+        resourceID: "23"
+      - health: Healthy
+        resourceID: "33"
+      - health: Healthy
+        resourceID: "7"
+      - health: Healthy
+        resourceID: "51"
+      - health: Healthy
+        resourceID: "48"
+      - health: Healthy
+        resourceID: "69"
+      - health: Healthy
+        resourceID: "2"
+      - health: Healthy
+        resourceID: "10"
+      - health: Healthy
+        resourceID: "87"
+      - health: Healthy
+        resourceID: "71"
+      - health: Healthy
+        resourceID: "79"
+      - health: Healthy
+        resourceID: "62"
+      - health: Healthy
+        resourceID: "26"
+      - health: Healthy
+        resourceID: "74"
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "8"
+      - health: Healthy
+        resourceID: "76"
+      - health: Healthy
+        resourceID: "67"
+      - health: Healthy
+        resourceID: "88"
+      - health: Healthy
+        resourceID: "41"
+      - health: Healthy
+        resourceID: "75"
+      - health: Healthy
+        resourceID: "28"
+      - health: Healthy
+        resourceID: "57"
+      - health: Healthy
+        resourceID: "14"
+      - health: Healthy
+        resourceID: "18"
+      - health: Healthy
+        resourceID: "61"
+      - health: Healthy
+        resourceID: "70"
+      - health: Healthy
+        resourceID: "78"
+      - health: Healthy
+        resourceID: "21"
+      - health: Healthy
+        resourceID: "43"
+      - health: Healthy
+        resourceID: "31"
+      - health: Healthy
+        resourceID: "91"
+      - health: Healthy
+        resourceID: "84"
+      - health: Healthy
+        resourceID: "65"
+      - health: Healthy
+        resourceID: "0"
+      - health: Healthy
+        resourceID: "58"
+      - health: Healthy
+        resourceID: "15"
+      - health: Healthy
+        resourceID: "52"
+      - health: Healthy
+        resourceID: "34"
+      - health: Healthy
+        resourceID: "99"
+      - health: Healthy
+        resourceID: "29"
+      - health: Healthy
+        resourceID: "86"
+      - health: Healthy
+        resourceID: "96"
+      - health: Healthy
+        resourceID: "49"
+      - health: Healthy
+        resourceID: "89"
+      - health: Healthy
+        resourceID: "80"
+      - health: Healthy
+        resourceID: "44"
+      - health: Healthy
+        resourceID: "30"
+      - health: Healthy
+        resourceID: "94"
+      - health: Healthy
+        resourceID: "22"
+      - health: Healthy
+        resourceID: "77"
+      - health: Healthy
+        resourceID: "53"
+      - health: Healthy
+        resourceID: "64"
+      - health: Healthy
+        resourceID: "1"
+      - health: Healthy
+        resourceID: "81"
+      - health: Healthy
+        resourceID: "92"
+      - health: Healthy
+        resourceID: "60"
+      - health: Healthy
+        resourceID: "45"
+      - health: Healthy
+        resourceID: "73"
+      - health: Healthy
+        resourceID: "47"
+      - health: Healthy
+        resourceID: "25"
+      - health: Healthy
+        resourceID: "54"
+      - health: Healthy
+        resourceID: "37"
+      - health: Healthy
+        resourceID: "46"
+      - health: Healthy
+        resourceID: "59"
+      - health: Healthy
+        resourceID: "66"
+      - health: Healthy
+        resourceID: "95"
+      - health: Healthy
+        resourceID: "12"
+      - health: Healthy
+        resourceID: "90"
+      - health: Healthy
+        resourceID: "56"
+      - health: Healthy
+        resourceID: "50"
+      - health: Healthy
+        resourceID: "82"
+      - health: Healthy
+        resourceID: "36"
+      - health: Healthy
+        resourceID: "9"
+    - name: rdma/fabric0
+      resources:
+      - health: Healthy
+        resourceID: "21"
+      - health: Healthy
+        resourceID: "20"
+      - health: Healthy
+        resourceID: "31"
+      - health: Healthy
+        resourceID: "60"
+      - health: Healthy
+        resourceID: "77"
+      - health: Healthy
+        resourceID: "55"
+      - health: Healthy
+        resourceID: "29"
+      - health: Healthy
+        resourceID: "25"
+      - health: Healthy
+        resourceID: "90"
+      - health: Healthy
+        resourceID: "8"
+      - health: Healthy
+        resourceID: "86"
+      - health: Healthy
+        resourceID: "67"
+      - health: Healthy
+        resourceID: "52"
+      - health: Healthy
+        resourceID: "96"
+      - health: Healthy
+        resourceID: "18"
+      - health: Healthy
+        resourceID: "37"
+      - health: Healthy
+        resourceID: "14"
+      - health: Healthy
+        resourceID: "91"
+      - health: Healthy
+        resourceID: "57"
+      - health: Healthy
+        resourceID: "89"
+      - health: Healthy
+        resourceID: "97"
+      - health: Healthy
+        resourceID: "53"
+      - health: Healthy
+        resourceID: "65"
+      - health: Healthy
+        resourceID: "92"
+      - health: Healthy
+        resourceID: "9"
+      - health: Healthy
+        resourceID: "66"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "22"
+      - health: Healthy
+        resourceID: "94"
+      - health: Healthy
+        resourceID: "70"
+      - health: Healthy
+        resourceID: "56"
+      - health: Healthy
+        resourceID: "93"
+      - health: Healthy
+        resourceID: "61"
+      - health: Healthy
+        resourceID: "28"
+      - health: Healthy
+        resourceID: "71"
+      - health: Healthy
+        resourceID: "43"
+      - health: Healthy
+        resourceID: "80"
+      - health: Healthy
+        resourceID: "7"
+      - health: Healthy
+        resourceID: "12"
+      - health: Healthy
+        resourceID: "98"
+      - health: Healthy
+        resourceID: "2"
+      - health: Healthy
+        resourceID: "76"
+      - health: Healthy
+        resourceID: "36"
+      - health: Healthy
+        resourceID: "54"
+      - health: Healthy
+        resourceID: "5"
+      - health: Healthy
+        resourceID: "38"
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "39"
+      - health: Healthy
+        resourceID: "30"
+      - health: Healthy
+        resourceID: "13"
+      - health: Healthy
+        resourceID: "85"
+      - health: Healthy
+        resourceID: "78"
+      - health: Healthy
+        resourceID: "47"
+      - health: Healthy
+        resourceID: "46"
+      - health: Healthy
+        resourceID: "33"
+      - health: Healthy
+        resourceID: "49"
+      - health: Healthy
+        resourceID: "83"
+      - health: Healthy
+        resourceID: "59"
+      - health: Healthy
+        resourceID: "10"
+      - health: Healthy
+        resourceID: "62"
+      - health: Healthy
+        resourceID: "26"
+      - health: Healthy
+        resourceID: "11"
+      - health: Healthy
+        resourceID: "64"
+      - health: Healthy
+        resourceID: "24"
+      - health: Healthy
+        resourceID: "79"
+      - health: Healthy
+        resourceID: "75"
+      - health: Healthy
+        resourceID: "87"
+      - health: Healthy
+        resourceID: "23"
+      - health: Healthy
+        resourceID: "58"
+      - health: Healthy
+        resourceID: "69"
+      - health: Healthy
+        resourceID: "63"
+      - health: Healthy
+        resourceID: "34"
+      - health: Healthy
+        resourceID: "15"
+      - health: Healthy
+        resourceID: "72"
+      - health: Healthy
+        resourceID: "95"
+      - health: Healthy
+        resourceID: "74"
+      - health: Healthy
+        resourceID: "27"
+      - health: Healthy
+        resourceID: "19"
+      - health: Healthy
+        resourceID: "99"
+      - health: Healthy
+        resourceID: "6"
+      - health: Healthy
+        resourceID: "50"
+      - health: Healthy
+        resourceID: "1"
+      - health: Healthy
+        resourceID: "81"
+      - health: Healthy
+        resourceID: "84"
+      - health: Healthy
+        resourceID: "3"
+      - health: Healthy
+        resourceID: "82"
+      - health: Healthy
+        resourceID: "35"
+      - health: Healthy
+        resourceID: "44"
+      - health: Healthy
+        resourceID: "68"
+      - health: Healthy
+        resourceID: "41"
+      - health: Healthy
+        resourceID: "45"
+      - health: Healthy
+        resourceID: "73"
+      - health: Healthy
+        resourceID: "48"
+      - health: Healthy
+        resourceID: "51"
+      - health: Healthy
+        resourceID: "17"
+      - health: Healthy
+        resourceID: "0"
+      - health: Healthy
+        resourceID: "42"
+      - health: Healthy
+        resourceID: "40"
+      - health: Healthy
+        resourceID: "4"
+      - health: Healthy
+        resourceID: "88"
+    - name: rdma/fabric4
+      resources:
+      - health: Healthy
+        resourceID: "99"
+      - health: Healthy
+        resourceID: "29"
+      - health: Healthy
+        resourceID: "80"
+      - health: Healthy
+        resourceID: "34"
+      - health: Healthy
+        resourceID: "6"
+      - health: Healthy
+        resourceID: "12"
+      - health: Healthy
+        resourceID: "81"
+      - health: Healthy
+        resourceID: "89"
+      - health: Healthy
+        resourceID: "95"
+      - health: Healthy
+        resourceID: "56"
+      - health: Healthy
+        resourceID: "93"
+      - health: Healthy
+        resourceID: "63"
+      - health: Healthy
+        resourceID: "15"
+      - health: Healthy
+        resourceID: "25"
+      - health: Healthy
+        resourceID: "97"
+      - health: Healthy
+        resourceID: "77"
+      - health: Healthy
+        resourceID: "86"
+      - health: Healthy
+        resourceID: "74"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "98"
+      - health: Healthy
+        resourceID: "92"
+      - health: Healthy
+        resourceID: "75"
+      - health: Healthy
+        resourceID: "28"
+      - health: Healthy
+        resourceID: "50"
+      - health: Healthy
+        resourceID: "37"
+      - health: Healthy
+        resourceID: "51"
+      - health: Healthy
+        resourceID: "46"
+      - health: Healthy
+        resourceID: "3"
+      - health: Healthy
+        resourceID: "65"
+      - health: Healthy
+        resourceID: "69"
+      - health: Healthy
+        resourceID: "18"
+      - health: Healthy
+        resourceID: "13"
+      - health: Healthy
+        resourceID: "52"
+      - health: Healthy
+        resourceID: "2"
+      - health: Healthy
+        resourceID: "90"
+      - health: Healthy
+        resourceID: "78"
+      - health: Healthy
+        resourceID: "30"
+      - health: Healthy
+        resourceID: "24"
+      - health: Healthy
+        resourceID: "60"
+      - health: Healthy
+        resourceID: "62"
+      - health: Healthy
+        resourceID: "11"
+      - health: Healthy
+        resourceID: "96"
+      - health: Healthy
+        resourceID: "27"
+      - health: Healthy
+        resourceID: "70"
+      - health: Healthy
+        resourceID: "66"
+      - health: Healthy
+        resourceID: "4"
+      - health: Healthy
+        resourceID: "76"
+      - health: Healthy
+        resourceID: "85"
+      - health: Healthy
+        resourceID: "5"
+      - health: Healthy
+        resourceID: "10"
+      - health: Healthy
+        resourceID: "61"
+      - health: Healthy
+        resourceID: "48"
+      - health: Healthy
+        resourceID: "19"
+      - health: Healthy
+        resourceID: "40"
+      - health: Healthy
+        resourceID: "0"
+      - health: Healthy
+        resourceID: "87"
+      - health: Healthy
+        resourceID: "23"
+      - health: Healthy
+        resourceID: "91"
+      - health: Healthy
+        resourceID: "39"
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "44"
+      - health: Healthy
+        resourceID: "26"
+      - health: Healthy
+        resourceID: "14"
+      - health: Healthy
+        resourceID: "67"
+      - health: Healthy
+        resourceID: "22"
+      - health: Healthy
+        resourceID: "45"
+      - health: Healthy
+        resourceID: "42"
+      - health: Healthy
+        resourceID: "36"
+      - health: Healthy
+        resourceID: "9"
+      - health: Healthy
+        resourceID: "64"
+      - health: Healthy
+        resourceID: "1"
+      - health: Healthy
+        resourceID: "20"
+      - health: Healthy
+        resourceID: "49"
+      - health: Healthy
+        resourceID: "47"
+      - health: Healthy
+        resourceID: "84"
+      - health: Healthy
+        resourceID: "94"
+      - health: Healthy
+        resourceID: "53"
+      - health: Healthy
+        resourceID: "71"
+      - health: Healthy
+        resourceID: "73"
+      - health: Healthy
+        resourceID: "55"
+      - health: Healthy
+        resourceID: "41"
+      - health: Healthy
+        resourceID: "21"
+      - health: Healthy
+        resourceID: "72"
+      - health: Healthy
+        resourceID: "43"
+      - health: Healthy
+        resourceID: "68"
+      - health: Healthy
+        resourceID: "33"
+      - health: Healthy
+        resourceID: "88"
+      - health: Healthy
+        resourceID: "57"
+      - health: Healthy
+        resourceID: "35"
+      - health: Healthy
+        resourceID: "82"
+      - health: Healthy
+        resourceID: "54"
+      - health: Healthy
+        resourceID: "31"
+      - health: Healthy
+        resourceID: "83"
+      - health: Healthy
+        resourceID: "59"
+      - health: Healthy
+        resourceID: "8"
+      - health: Healthy
+        resourceID: "58"
+      - health: Healthy
+        resourceID: "17"
+      - health: Healthy
+        resourceID: "7"
+      - health: Healthy
+        resourceID: "79"
+      - health: Healthy
+        resourceID: "38"
+    - name: rdma/fabric6
+      resources:
+      - health: Healthy
+        resourceID: "92"
+      - health: Healthy
+        resourceID: "18"
+      - health: Healthy
+        resourceID: "50"
+      - health: Healthy
+        resourceID: "47"
+      - health: Healthy
+        resourceID: "4"
+      - health: Healthy
+        resourceID: "61"
+      - health: Healthy
+        resourceID: "5"
+      - health: Healthy
+        resourceID: "17"
+      - health: Healthy
+        resourceID: "27"
+      - health: Healthy
+        resourceID: "64"
+      - health: Healthy
+        resourceID: "98"
+      - health: Healthy
+        resourceID: "10"
+      - health: Healthy
+        resourceID: "7"
+      - health: Healthy
+        resourceID: "11"
+      - health: Healthy
+        resourceID: "74"
+      - health: Healthy
+        resourceID: "79"
+      - health: Healthy
+        resourceID: "72"
+      - health: Healthy
+        resourceID: "97"
+      - health: Healthy
+        resourceID: "31"
+      - health: Healthy
+        resourceID: "0"
+      - health: Healthy
+        resourceID: "84"
+      - health: Healthy
+        resourceID: "75"
+      - health: Healthy
+        resourceID: "57"
+      - health: Healthy
+        resourceID: "44"
+      - health: Healthy
+        resourceID: "89"
+      - health: Healthy
+        resourceID: "23"
+      - health: Healthy
+        resourceID: "2"
+      - health: Healthy
+        resourceID: "77"
+      - health: Healthy
+        resourceID: "73"
+      - health: Healthy
+        resourceID: "67"
+      - health: Healthy
+        resourceID: "3"
+      - health: Healthy
+        resourceID: "20"
+      - health: Healthy
+        resourceID: "40"
+      - health: Healthy
+        resourceID: "99"
+      - health: Healthy
+        resourceID: "71"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "29"
+      - health: Healthy
+        resourceID: "38"
+      - health: Healthy
+        resourceID: "85"
+      - health: Healthy
+        resourceID: "15"
+      - health: Healthy
+        resourceID: "68"
+      - health: Healthy
+        resourceID: "1"
+      - health: Healthy
+        resourceID: "60"
+      - health: Healthy
+        resourceID: "62"
+      - health: Healthy
+        resourceID: "96"
+      - health: Healthy
+        resourceID: "25"
+      - health: Healthy
+        resourceID: "9"
+      - health: Healthy
+        resourceID: "26"
+      - health: Healthy
+        resourceID: "58"
+      - health: Healthy
+        resourceID: "45"
+      - health: Healthy
+        resourceID: "39"
+      - health: Healthy
+        resourceID: "90"
+      - health: Healthy
+        resourceID: "95"
+      - health: Healthy
+        resourceID: "66"
+      - health: Healthy
+        resourceID: "35"
+      - health: Healthy
+        resourceID: "19"
+      - health: Healthy
+        resourceID: "83"
+      - health: Healthy
+        resourceID: "41"
+      - health: Healthy
+        resourceID: "86"
+      - health: Healthy
+        resourceID: "49"
+      - health: Healthy
+        resourceID: "80"
+      - health: Healthy
+        resourceID: "54"
+      - health: Healthy
+        resourceID: "94"
+      - health: Healthy
+        resourceID: "13"
+      - health: Healthy
+        resourceID: "33"
+      - health: Healthy
+        resourceID: "63"
+      - health: Healthy
+        resourceID: "51"
+      - health: Healthy
+        resourceID: "6"
+      - health: Healthy
+        resourceID: "93"
+      - health: Healthy
+        resourceID: "8"
+      - health: Healthy
+        resourceID: "30"
+      - health: Healthy
+        resourceID: "69"
+      - health: Healthy
+        resourceID: "70"
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "65"
+      - health: Healthy
+        resourceID: "56"
+      - health: Healthy
+        resourceID: "28"
+      - health: Healthy
+        resourceID: "24"
+      - health: Healthy
+        resourceID: "12"
+      - health: Healthy
+        resourceID: "59"
+      - health: Healthy
+        resourceID: "14"
+      - health: Healthy
+        resourceID: "34"
+      - health: Healthy
+        resourceID: "88"
+      - health: Healthy
+        resourceID: "82"
+      - health: Healthy
+        resourceID: "53"
+      - health: Healthy
+        resourceID: "76"
+      - health: Healthy
+        resourceID: "91"
+      - health: Healthy
+        resourceID: "81"
+      - health: Healthy
+        resourceID: "46"
+      - health: Healthy
+        resourceID: "22"
+      - health: Healthy
+        resourceID: "52"
+      - health: Healthy
+        resourceID: "87"
+      - health: Healthy
+        resourceID: "37"
+      - health: Healthy
+        resourceID: "78"
+      - health: Healthy
+        resourceID: "48"
+      - health: Healthy
+        resourceID: "55"
+      - health: Healthy
+        resourceID: "21"
+      - health: Healthy
+        resourceID: "43"
+      - health: Healthy
+        resourceID: "36"
+      - health: Healthy
+        resourceID: "42"
+    - name: rdma/fabric1
+      resources:
+      - health: Healthy
+        resourceID: "82"
+      - health: Healthy
+        resourceID: "7"
+      - health: Healthy
+        resourceID: "44"
+      - health: Healthy
+        resourceID: "24"
+      - health: Healthy
+        resourceID: "26"
+      - health: Healthy
+        resourceID: "99"
+      - health: Healthy
+        resourceID: "86"
+      - health: Healthy
+        resourceID: "34"
+      - health: Healthy
+        resourceID: "13"
+      - health: Healthy
+        resourceID: "35"
+      - health: Healthy
+        resourceID: "77"
+      - health: Healthy
+        resourceID: "59"
+      - health: Healthy
+        resourceID: "65"
+      - health: Healthy
+        resourceID: "46"
+      - health: Healthy
+        resourceID: "2"
+      - health: Healthy
+        resourceID: "8"
+      - health: Healthy
+        resourceID: "42"
+      - health: Healthy
+        resourceID: "97"
+      - health: Healthy
+        resourceID: "49"
+      - health: Healthy
+        resourceID: "19"
+      - health: Healthy
+        resourceID: "58"
+      - health: Healthy
+        resourceID: "92"
+      - health: Healthy
+        resourceID: "88"
+      - health: Healthy
+        resourceID: "0"
+      - health: Healthy
+        resourceID: "68"
+      - health: Healthy
+        resourceID: "55"
+      - health: Healthy
+        resourceID: "11"
+      - health: Healthy
+        resourceID: "50"
+      - health: Healthy
+        resourceID: "14"
+      - health: Healthy
+        resourceID: "31"
+      - health: Healthy
+        resourceID: "1"
+      - health: Healthy
+        resourceID: "39"
+      - health: Healthy
+        resourceID: "95"
+      - health: Healthy
+        resourceID: "36"
+      - health: Healthy
+        resourceID: "66"
+      - health: Healthy
+        resourceID: "9"
+      - health: Healthy
+        resourceID: "21"
+      - health: Healthy
+        resourceID: "96"
+      - health: Healthy
+        resourceID: "37"
+      - health: Healthy
+        resourceID: "64"
+      - health: Healthy
+        resourceID: "74"
+      - health: Healthy
+        resourceID: "52"
+      - health: Healthy
+        resourceID: "18"
+      - health: Healthy
+        resourceID: "30"
+      - health: Healthy
+        resourceID: "53"
+      - health: Healthy
+        resourceID: "63"
+      - health: Healthy
+        resourceID: "43"
+      - health: Healthy
+        resourceID: "90"
+      - health: Healthy
+        resourceID: "12"
+      - health: Healthy
+        resourceID: "70"
+      - health: Healthy
+        resourceID: "87"
+      - health: Healthy
+        resourceID: "69"
+      - health: Healthy
+        resourceID: "22"
+      - health: Healthy
+        resourceID: "72"
+      - health: Healthy
+        resourceID: "78"
+      - health: Healthy
+        resourceID: "27"
+      - health: Healthy
+        resourceID: "15"
+      - health: Healthy
+        resourceID: "94"
+      - health: Healthy
+        resourceID: "29"
+      - health: Healthy
+        resourceID: "73"
+      - health: Healthy
+        resourceID: "84"
+      - health: Healthy
+        resourceID: "91"
+      - health: Healthy
+        resourceID: "10"
+      - health: Healthy
+        resourceID: "89"
+      - health: Healthy
+        resourceID: "32"
+      - health: Healthy
+        resourceID: "25"
+      - health: Healthy
+        resourceID: "47"
+      - health: Healthy
+        resourceID: "76"
+      - health: Healthy
+        resourceID: "83"
+      - health: Healthy
+        resourceID: "98"
+      - health: Healthy
+        resourceID: "85"
+      - health: Healthy
+        resourceID: "51"
+      - health: Healthy
+        resourceID: "6"
+      - health: Healthy
+        resourceID: "3"
+      - health: Healthy
+        resourceID: "80"
+      - health: Healthy
+        resourceID: "93"
+      - health: Healthy
+        resourceID: "20"
+      - health: Healthy
+        resourceID: "56"
+      - health: Healthy
+        resourceID: "4"
+      - health: Healthy
+        resourceID: "23"
+      - health: Healthy
+        resourceID: "48"
+      - health: Healthy
+        resourceID: "61"
+      - health: Healthy
+        resourceID: "17"
+      - health: Healthy
+        resourceID: "5"
+      - health: Healthy
+        resourceID: "28"
+      - health: Healthy
+        resourceID: "57"
+      - health: Healthy
+        resourceID: "16"
+      - health: Healthy
+        resourceID: "38"
+      - health: Healthy
+        resourceID: "33"
+      - health: Healthy
+        resourceID: "79"
+      - health: Healthy
+        resourceID: "54"
+      - health: Healthy
+        resourceID: "41"
+      - health: Healthy
+        resourceID: "75"
+      - health: Healthy
+        resourceID: "71"
+      - health: Healthy
+        resourceID: "62"
+      - health: Healthy
+        resourceID: "45"
+      - health: Healthy
+        resourceID: "81"
+      - health: Healthy
+        resourceID: "67"
+      - health: Healthy
+        resourceID: "60"
+      - health: Healthy
+        resourceID: "40"
+    - name: amd.com/gpu
+      resources:
+      - health: Healthy
+        resourceID: 0000:bb:00.0
+      - health: Healthy
+        resourceID: 0000:ab:00.0
+      - health: Healthy
+        resourceID: 0000:83:00.0
+      - health: Healthy
+        resourceID: 0000:93:00.0
+      - health: Healthy
+        resourceID: 0000:b3:00.0
+      - health: Healthy
+        resourceID: 0000:a3:00.0
+      - health: Healthy
+        resourceID: 0000:8b:00.0
+      - health: Healthy
+        resourceID: 0000:9b:00.0
+    containerID: containerd://e616abe4969c9fd99f0b5b2736f2ad3745c8ad4c9643ad679a3907b7a5d69210
+    image: ghcr.io/slinkyproject/slurmd-pyxis:26.05-ubuntu26.04
+    imageID: ghcr.io/slinkyproject/slurmd-pyxis@sha256:c69066120773ca3381bc376a178c1fbb4fab4d48bdc8c014afa78b953b6f8cc3
+    lastState: {}
+    name: slurmd
+    ready: true
+    resources:
+      limits:
+        amd.com/gpu: "8"
+        rdma/fabric0: "100"
+        rdma/fabric1: "100"
+        rdma/fabric2: "100"
+        rdma/fabric3: "100"
+        rdma/fabric4: "100"
+        rdma/fabric5: "100"
+        rdma/fabric6: "100"
+        rdma/fabric7: "100"
+      requests:
+        amd.com/gpu: "8"
+        rdma/fabric0: "100"
+        rdma/fabric1: "100"
+        rdma/fabric2: "100"
+        rdma/fabric3: "100"
+        rdma/fabric4: "100"
+        rdma/fabric5: "100"
+        rdma/fabric6: "100"
+        rdma/fabric7: "100"
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: "2026-12-27T00:34:14Z"
+    user:
+      linux:
+        gid: 0
+        supplementalGroups:
+        - 0
+        uid: 0
+    volumeMounts:
+    - mountPath: /shared
+      name: shared
+    - mountPath: /dev/shm
+      name: shm
+    - mountPath: /etc/slurm
+      name: slurm-etc
+      readOnly: true
+      recursiveReadOnly: Disabled
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+    - mountPath: /var/spool/slurmd
+      name: slurmd-spool
+  hostIP: 10.120.0.14
+  hostIPs:
+  - ip: 10.120.0.14
+  initContainerStatuses:
+  - containerID: containerd://b9ce842ebe0c5fecefb70455be751083558dbe5d2e225a78cbd577fbaff028f2
+    image: docker.io/library/alpine:latest
+    imageID: docker.io/library/alpine@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+    lastState: {}
+    name: logfile
+    ready: true
+    resources: {}
+    restartCount: 0
+    started: true
+    state:
+      running:
+        startedAt: "2026-12-27T00:34:07Z"
+    user:
+      linux:
+        gid: 0
+        supplementalGroups:
+        - 0
+        - 1
+        - 2
+        - 3
+        - 4
+        - 6
+        - 10
+        - 11
+        - 20
+        - 26
+        - 27
+        uid: 0
+    volumeMounts:
+    - mountPath: /var/log/slurm
+      name: slurm-logfile
+  observedGeneration: 1
+  phase: Running
+  podIP: 10.152.1.46
+  podIPs:
+  - ip: 10.152.1.46
+  qosClass: BestEffort
+  resources: {}
+  startTime: "2026-12-27T00:34:02Z"

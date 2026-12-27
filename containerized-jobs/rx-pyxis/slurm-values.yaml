@@ -1,0 +1,205 @@
+# =============================================================================
+# rx-pyxis: the POC's pyxis container-job Slurm cluster (chart 1.2.4, K8S 1.37)
+#
+# Topology (6.1 plan, decided 2026-12-27): dual NodeSet -- mi325x8 x2 (the two MI325X nodes)
+#   + mi350x8 x1; upstream pyxis images used as-is (two-layer model: the slurmd base carries no
+#   compute stack, ROCm lives in the training container); accounting -> the chapter-5 MariaDB
+#   (FQDN across namespaces); shared storage -> NFS PV/PVC nfs-store-rx-pyxis.
+#
+# Dependencies (all in place): cert-manager + slurm-operator (6.2.1) | MariaDB (ch.5) |
+#   Secret mariadb-password (this ns, copied) | PV/PVC nfs-store-rx-pyxis (Bound) |
+#   Multus + NADs (ch.3; annotation references carry the default/ prefix)
+#
+# Usage:
+#   helm template rx-pyxis oci://ghcr.io/slinkyproject/charts/slurm --version 1.2.4 \
+#     --namespace rx-pyxis -f rx-pyxis/slurm-values.yaml > /dev/null && echo render-ok
+#   helm install rx-pyxis oci://ghcr.io/slinkyproject/charts/slurm --version 1.2.4 \
+#     --namespace rx-pyxis -f rx-pyxis/slurm-values.yaml
+# =============================================================================
+
+clusterName: rx-pyxis              # release = clusterName = ns, all three identical; the cluster's
+                                    # identity in the accounting DB, immutable after install
+
+# ---- slurm.conf additions -----------------------------------------------------
+controller:
+  extraConfMap:
+    GresTypes:
+      - gpu                        # gpu as a schedulable resource (devices declared per NodeName in gres.conf)
+    PrologFlags:
+      - Contain                   # required by pyxis: batch scripts run inside the container
+
+# ---- Cluster-wide config files (configless: the operator writes them into a
+#      ConfigMap; slurmd pulls them at startup) ---------------------------------
+configFiles:
+  # gres.conf: per-node GPU device-file mapping (the anchor of per-job GPU isolation; Slurm
+  # hands renderD files to jobs based on this). The form is the field-proven one: NodeName
+  # pattern + Type + comma-separated File list (nodes register Gres=gpu:<type>:8 from it).
+  # Device paths from 3.2 measurements: the 8 primary renderD nodes are identical on both
+  # node types (renderD128..184, stride 8; the amdgpu_xcp_* partition nodes are not
+  # independent GPUs and are not listed).
+  gres.conf: |
+    NodeName=mi325x8-[0-9] Name=gpu Type=mi325x File=/dev/dri/renderD128,/dev/dri/renderD136,/dev/dri/renderD144,/dev/dri/renderD152,/dev/dri/renderD160,/dev/dri/renderD168,/dev/dri/renderD176,/dev/dri/renderD184
+    NodeName=mi350x8-[0-9] Name=gpu Type=mi350x File=/dev/dri/renderD128,/dev/dri/renderD136,/dev/dri/renderD144,/dev/dri/renderD152,/dev/dri/renderD160,/dev/dri/renderD168,/dev/dri/renderD176,/dev/dri/renderD184
+  # plugstack.conf: entry point of the pyxis SPANK plugin (upstream pyxis.md -- must use a
+  # glob, otherwise slurmctld fails to start)
+  plugstack.conf: |
+    include /usr/share/pyxis/*
+
+# ---- Accounting: points at the chapter-5 shared MariaDB -----------------------
+accounting:
+  enabled: true
+  storageConfig:
+    host: mariadb.mariadb.svc      # FQDN (short names do not resolve across namespaces);
+                                    # db/user/Secret names use the chart defaults
+                                    # Secret mariadb-password was re-created in this ns (6.2.2)
+
+# ---- Login node: upstream login-pyxis as-is ------------------------------------
+loginsets:
+  pyxis:
+    enabled: true
+    replicas: 1
+    login:
+      image: {repository: ghcr.io/slinkyproject/login-pyxis, tag: 26.05-ubuntu26.04}
+      securityContext:
+        privileged: true           # upstream requirement: enroot operations inside login need privilege
+      volumeMounts:
+        - {name: shared, mountPath: /shared}
+    service:
+      spec:
+        type: ClusterIP            # admin access via kubectl exec; no public LB (add the SSH overlay if needed)
+
+# ---- Compute nodes (two NodeSets, isomorphic; differences: node type / replicas / Features) --
+# Image: upstream slurmd-pyxis as-is (two-layer model: the pyxis plugin + enroot live in the
+#   base; ROCm/libionic belong to the training-container layer -- the mi350x8 container image
+#   gets libionic layered on separately, see 4.3/6.1).
+# Resources: GPU/RDMA via the device plugin at full quota; CPU/MEM unset -> full ownership
+#   (dedicated GPU nodes). rdma/fabricN pairs with the Multus annotation -- each of the two
+#   mechanisms owns half: resources = uverbs device files (direct verbs), annotation =
+#   netdev + ULA (RoCE needs IP); missing either degrades to TCP.
+nodesets:
+  mi325x8:
+    enabled: true
+    replicas: 2                    # the two MI325X nodes; full resource quota -> one pod per node
+    slurmd:
+      image: {repository: ghcr.io/slinkyproject/slurmd-pyxis, tag: 26.05-ubuntu26.04}
+      resources:
+        requests:
+          amd.com/gpu: 8
+          rdma/fabric0: 100
+          rdma/fabric1: 100
+          rdma/fabric2: 100
+          rdma/fabric3: 100
+          rdma/fabric4: 100
+          rdma/fabric5: 100
+          rdma/fabric6: 100
+          rdma/fabric7: 100
+        limits:
+          amd.com/gpu: 8
+          rdma/fabric0: 100
+          rdma/fabric1: 100
+          rdma/fabric2: 100
+          rdma/fabric3: 100
+          rdma/fabric4: 100
+          rdma/fabric5: 100
+          rdma/fabric6: 100
+          rdma/fabric7: 100
+      volumeMounts:
+        - {name: shared, mountPath: /shared}
+        - {name: shm, mountPath: /dev/shm}      # RCCL/multi-process shared memory (64G memory-backed volume)
+    extraConfMap:                  # node declarations passed at slurmd registration
+      Gres: "gpu:mi325x:8"
+      Features: "mi325x"
+    partition:
+      enabled: true                # partition mi325x8
+      configMap: {State: UP, MaxTime: UNLIMITED}
+    metadata:
+      annotations:                 # the Multus annotation (the chart's metadata field, not podSpec)
+                                    # NADs live in the default ns, the pod in rx-pyxis ns -> the default/ prefix is mandatory
+        k8s.v1.cni.cncf.io/networks: >-
+          default/roce-net-fabric0@fabric0,
+          default/roce-net-fabric1@fabric1,
+          default/roce-net-fabric2@fabric2,
+          default/roce-net-fabric3@fabric3,
+          default/roce-net-fabric4@fabric4,
+          default/roce-net-fabric5@fabric5,
+          default/roce-net-fabric6@fabric6,
+          default/roce-net-fabric7@fabric7
+    podSpec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        doks.digitalocean.com/gpu-model: mi325x
+      tolerations:
+        - {key: amd.com/gpu, operator: Exists, effect: NoSchedule}
+      volumes:
+        - name: shared
+          persistentVolumeClaim: {claimName: nfs-store-rx-pyxis}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 64Gi}
+
+  mi350x8:                          # isomorphic with mi325x8; differences: node type / replicas / Features
+    enabled: true
+    replicas: 1                    # the single MI350X node
+    slurmd:
+      image: {repository: ghcr.io/slinkyproject/slurmd-pyxis, tag: 26.05-ubuntu26.04}
+      resources:
+        requests:
+          amd.com/gpu: 8
+          rdma/fabric0: 100
+          rdma/fabric1: 100
+          rdma/fabric2: 100
+          rdma/fabric3: 100
+          rdma/fabric4: 100
+          rdma/fabric5: 100
+          rdma/fabric6: 100
+          rdma/fabric7: 100
+        limits:
+          amd.com/gpu: 8
+          rdma/fabric0: 100
+          rdma/fabric1: 100
+          rdma/fabric2: 100
+          rdma/fabric3: 100
+          rdma/fabric4: 100
+          rdma/fabric5: 100
+          rdma/fabric6: 100
+          rdma/fabric7: 100
+      volumeMounts:
+        - {name: shared, mountPath: /shared}
+        - {name: shm, mountPath: /dev/shm}
+    extraConfMap:
+      Gres: "gpu:mi350x:8"
+      Features: "mi350x"
+    partition:
+      enabled: true                # partition mi350x8
+      configMap: {State: UP, MaxTime: UNLIMITED}
+    metadata:
+      annotations:
+        k8s.v1.cni.cncf.io/networks: >-
+          default/roce-net-fabric0@fabric0,
+          default/roce-net-fabric1@fabric1,
+          default/roce-net-fabric2@fabric2,
+          default/roce-net-fabric3@fabric3,
+          default/roce-net-fabric4@fabric4,
+          default/roce-net-fabric5@fabric5,
+          default/roce-net-fabric6@fabric6,
+          default/roce-net-fabric7@fabric7
+    podSpec:
+      nodeSelector:
+        kubernetes.io/os: linux
+        doks.digitalocean.com/gpu-model: mi350x
+      tolerations:
+        - {key: amd.com/gpu, operator: Exists, effect: NoSchedule}
+      volumes:
+        - name: shared
+          persistentVolumeClaim: {claimName: nfs-store-rx-pyxis}
+        - name: shm
+          emptyDir: {medium: Memory, sizeLimit: 64Gi}
+
+# ---- Default partition: all NodeSets --------------------------------------------
+partitions:
+  all:
+    enabled: true
+    nodesets:
+      - ALL
+    configMap:
+      Default: "YES"
+      MaxTime: UNLIMITED

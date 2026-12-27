@@ -1,0 +1,43 @@
+# =============================================================================
+# rx-pyxis SSH access overlay (LB + public-key ConfigMap + source restriction)
+#
+# Usage: layer on top of the base values (order matters, later files win):
+#   helm install rx-pyxis oci://ghcr.io/slinkyproject/charts/slurm --version 1.2.4 \
+#     --namespace rx-pyxis \
+#     -f rx-pyxis/slurm-values.yaml -f rx-pyxis/slurm-values-ssh.yaml
+# Without this file = no public entry point (ClusterIP, kubectl exec only).
+#
+# Prerequisites:
+#   1) ConfigMap slurm-ssh-keys exists in the rx-pyxis ns (the public key never enters the repo;
+#      the operator occupies the authorized_keys path, so the manual ConfigMap mounts at
+#      authorized_keys2 -- both files are then honored via AuthorizedKeysFile)
+#   2) loadBalancerSourceRanges holds the deployer's egress IP (curl -s ifconfig.me);
+#      when the IP changes, edit here and helm upgrade
+#
+# Helm merge semantics: maps merge deeply, lists are replaced wholesale -- the
+# volumeMounts/volumes below rewrite the base shared mount in full (PVC variant),
+# they are not additive.
+# =============================================================================
+
+loginsets:
+  pyxis:
+    login:
+      volumeMounts:                     # replaces the base list wholesale; shared must be rewritten
+        - {name: shared, mountPath: /shared}
+        - {name: ssh-keys, mountPath: /root/.ssh/authorized_keys2, subPath: authorized_keys}
+      extraSshdConfig: |
+        AuthorizedKeysFile /root/.ssh/authorized_keys /root/.ssh/authorized_keys2
+        ClientAliveInterval 60          # cloud LBs drop idle connections after ~600s; keep the session alive
+        ClientAliveCountMax 3
+    podSpec:
+      volumes:                           # replaces the base list wholesale; shared must be rewritten
+        - name: shared
+          persistentVolumeClaim: {claimName: nfs-store-rx-pyxis}
+        - name: ssh-keys
+          configMap: {name: slurm-ssh-keys, defaultMode: 384}   # 0600; the ConfigMap in this ns
+    service:
+      spec:
+        type: LoadBalancer              # the base is ClusterIP; this overlay opens the public entry point
+        loadBalancerSourceRanges:       # LB-level firewall (standard K8s field, DOKS turns it into LB allow rules)
+          - "203.0.113.10/32"          # PLACEHOLDER (RFC 5737 doc range) -- replace with YOUR egress IP:
+                                        #   curl -s ifconfig.me   ->  "<your-ip>/32"

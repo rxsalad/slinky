@@ -1,0 +1,67 @@
+# Slurm accounting (slurmdbd) database: single-instance in-cluster MariaDB managed by mariadb-operator
+#
+# This is a Custom Resource (CR) handled by mariadb-operator, which automatically creates:
+# StatefulSet/Pod (mariadb-0), PVC (storage-mariadb-0), Services (mariadb, mariadb-internal),
+# ConfigMaps, Secrets (mariadb-root / mariadb-password / the TLS cert set), and the
+# Database/User/Grant sub-resources.
+#
+# Prerequisite: mariadb-operator and its CRDs are installed (see poc doc 5), namespace mariadb exists.
+# Usage: kubectl apply -f mariadb/mariadb.yaml
+#
+# Names (resource/db/user/Secret) match the slurm chart's accounting.storageConfig defaults
+# (host=mariadb, database=slurm_acct_db, username=slurm, Secret=mariadb-password), so the Slurm
+# cluster values need no changes. Cross-ns consumption: the host must use the FQDN
+# mariadb.mariadb.svc, and the password Secret must be re-created (copy) inside the Slurm
+# cluster's own namespace (passwordKeyRef only resolves Secrets in its own namespace).
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: MariaDB
+metadata:
+  name: mariadb                      # also determines the Service/StatefulSet/pod names (mariadb-0)
+  namespace: mariadb                  # the whole DB layer lives in the mariadb ns, never in a Slurm cluster ns
+spec:
+  # ---- Image -----------------------------------------------------------------
+  image: docker.io/library/mariadb:11.8    # this CRD version requires an explicit official image; 11.8 is a floating tag
+
+  # ---- Passwords (operator-generated, never hardcode in YAML) ----------------
+  rootPasswordSecretKeyRef:
+    name: mariadb-root
+    key: password
+    generate: true                   # generate a random password if the Secret does not exist
+  passwordSecretKeyRef:              # password for the username (slurm) below
+    name: mariadb-password           # the Secret name the slurm chart references by default
+    key: password
+    generate: true
+    # To view: kubectl -n mariadb get secret mariadb-password -o jsonpath='{.data.password}' | base64 -d
+
+  # ---- Database and user ------------------------------------------------------
+  username: slurm                    # operator creates this user and grants it rights on the database
+  database: slurm_acct_db            # operator creates this database (utf8); the slurm chart's default db name
+
+  # ---- Storage ----------------------------------------------------------------
+  # operator writes this into the StatefulSet's volumeClaimTemplates -> PVC "storage-mariadb-0" -> /var/lib/mysql
+  storage:
+    size: 10Gi                       # accounting data is tiny, 10Gi is plenty; can grow, never shrink
+    storageClassName: do-block-storage-retain   # Retain: the DO volume and data survive PVC deletion (cleanup is manual)
+
+  # ---- Resources ---------------------------------------------------------------
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}            # no CPU limit, to avoid throttling
+
+  # ---- MariaDB configuration (written into my.cnf) -----------------------------
+  # myCnf is a multi-line string; every character inside the block (including # comments) goes
+  # verbatim into my.cnf; editing the block may restart the database. Parameter docs live here
+  # instead: bind-address=* listens on all addresses (required for Service access);
+  # binlog_format=row pairs with innodb_autoinc_lock_mode=2; buffer_pool/log_file are shrunk
+  # vs upstream examples (accounting data is small, node memory is limited); max_allowed_packet
+  # keeps the upstream example value.
+  myCnf: |
+    [mariadb]
+    bind-address=*
+    default_storage_engine=InnoDB
+    binlog_format=row
+    innodb_autoinc_lock_mode=2
+    innodb_buffer_pool_size=256M
+    innodb_lock_wait_timeout=900
+    innodb_log_file_size=64M
+    max_allowed_packet=256M

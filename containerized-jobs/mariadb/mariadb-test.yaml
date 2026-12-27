@@ -1,0 +1,18 @@
+# MariaDB verification: a temporary client pod logs in as user `slurm` via Service `mariadb`,
+# inspects the database and parameters, and runs a create/insert/select/drop table cycle.
+# Usage: kubectl apply -f mariadb/mariadb-test.yaml ; kubectl -n mariadb logs mariadb-client-test ; kubectl delete -f mariadb/mariadb-test.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mariadb-client-test
+  namespace: mariadb
+spec:
+  restartPolicy: Never
+  containers:
+  - name: c
+    image: docker.io/library/mariadb:11.8
+    env:
+    - name: MYSQL_PWD
+      valueFrom:
+        secretKeyRef: {name: mariadb-password, key: password}
+    command: ["sh", "-c", "mariadb -h mariadb -u slurm slurm_acct_db -e 'SELECT CURRENT_USER() AS who; SHOW DATABASES; SHOW VARIABLES WHERE Variable_name IN (\"innodb_buffer_pool_size\",\"innodb_log_file_size\",\"max_allowed_packet\",\"version\"); CREATE TABLE t(i INT) ENGINE=InnoDB; INSERT INTO t VALUES (1); SELECT COUNT(*) AS rows_ok FROM t; DROP TABLE t;'"]

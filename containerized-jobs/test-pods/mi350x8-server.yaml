@@ -1,0 +1,98 @@
+# mi350x8-server: MI350X x8 test pod (ReplicaSet, minimal) -- the carrier for full-link GPU/RDMA/NIC/NFS testing
+#
+# Isomorphic with mi325x8-server.yaml; three differences: gpu-model=mi350x, replicas=1 (a single
+# MI350X node), and the startup script additionally installs libionic1.
+# Image note: MI350X is new hardware -- rocm/pytorch compatibility was verified live (matmul 8/8,
+# cap (9,5)=gfx950); sleep is unaffected, GPU usability is re-verified after exec.
+#
+# MI350X RDMA note: the fabric NICs use the ionic driver (not Mellanox); /dev/infiniband device
+# files are present, but the host lacks libionic-rdmav64.so -- container-side verbs tool
+# availability is confirmed after exec; the Multus passthrough itself (fabric0-7 moved into the
+# pod) is identical across both node types.
+#
+# Prerequisites: same as mi325x8-server.yaml (NAD/PVC/Multus, default ns).
+# WARNING: ReplicaSet template changes do not roll existing pods -- "apply -> delete pods".
+---
+apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: mi350x8-server
+  labels:
+    app: mi350x8-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mi350x8-server
+  template:
+    metadata:
+      labels:
+        app: mi350x8-server
+      annotations:
+        k8s.v1.cni.cncf.io/networks: >-
+          roce-net-fabric0@fabric0,roce-net-fabric1@fabric1,roce-net-fabric2@fabric2,roce-net-fabric3@fabric3,
+          roce-net-fabric4@fabric4,roce-net-fabric5@fabric5,roce-net-fabric6@fabric6,roce-net-fabric7@fabric7
+    spec:
+      nodeSelector:
+        doks.digitalocean.com/gpu-model: mi350x
+      tolerations:
+        - key: amd.com/gpu          # GPU node taint
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: pytorch
+          image: rocm/pytorch:rocm10.2.0_ubuntu24.04_py3.12_pytorch_release_2.15.0
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -e
+              # Network/RDMA test tools (idempotency unnecessary: every container starts fresh from the image)
+              apt-get update -qq && apt-get install -y -qq infiniband-diags ibverbs-utils iputils-ping iproute2
+              # MI350X only: userspace RDMA provider for AMD Pensando (Pollara) NICs -- NOT needed on MI325X.
+              # Version follows the node firmware (from `ethtool -i fabric0`; measured 1.117.5-a-196 on this node).
+              mkdir -p /etc/apt/keyrings
+              [ -f /etc/apt/keyrings/rocm.gpg ] || curl -fsSL https://repo.radeon.com/rocm/rocm.gpg.key | gpg --dearmor -o /etc/apt/keyrings/rocm.gpg
+              echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/amdainic/pensando/ubuntu/1.117.5-a-196 noble main' > /etc/apt/sources.list.d/ainic.list
+              apt-get update -qq && apt-get install -y -qq libionic1
+              echo "rdma/net tools + libionic installed on $(hostname)"
+              sleep infinity
+          resources:
+            requests:
+              amd.com/gpu: 8
+              rdma/fabric0: 100
+              rdma/fabric1: 100
+              rdma/fabric2: 100
+              rdma/fabric3: 100
+              rdma/fabric4: 100
+              rdma/fabric5: 100
+              rdma/fabric6: 100
+              rdma/fabric7: 100
+            limits:
+              amd.com/gpu: 8
+              rdma/fabric0: 100
+              rdma/fabric1: 100
+              rdma/fabric2: 100
+              rdma/fabric3: 100
+              rdma/fabric4: 100
+              rdma/fabric5: 100
+              rdma/fabric6: 100
+              rdma/fabric7: 100
+          volumeMounts:
+            - name: nfs-store
+              mountPath: /workspace/nfs
+            - name: hf-cache
+              mountPath: /root/.cache/huggingface   # HF cache -> node-local disk (survives pod restarts, lost on node replacement)
+            - name: dshm
+              mountPath: /dev/shm                   # 64G memory-backed shm: RCCL/multi-process shared memory (default is only 64MB)
+      volumes:
+        - name: nfs-store
+          persistentVolumeClaim:
+            claimName: nfs-store
+        - name: hf-cache
+          hostPath:
+            path: /root/.cache/huggingface
+            type: DirectoryOrCreate
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Gi

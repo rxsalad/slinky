@@ -1,0 +1,55 @@
+# Injects the deployer's public key into root's authorized_keys on ALL nodes (GPU nodes included).
+# Key source: ConfigMap ssh-authorized-keys in kube-system (a spare copy in default is optional;
+# the kube-system copy is the one this DaemonSet mounts; to rotate the key = edit the ConfigMap + restart the pod).
+# Run once on the deployer machine (pk.pub is gitignored, never committed):
+#   kubectl -n kube-system create configmap ssh-authorized-keys --from-file=authorized_keys=$HOME/.ssh/pk.pub
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ssh-pubkey-installer
+  namespace: kube-system
+  labels:
+    app: ssh-pubkey-installer
+spec:
+  selector:
+    matchLabels:
+      app: ssh-pubkey-installer
+  template:
+    metadata:
+      labels:
+        app: ssh-pubkey-installer
+    spec:
+      tolerations:
+        - operator: Exists          # must cover GPU nodes (nvidia.com/gpu NoSchedule taint)
+      #nodeSelector:
+      #  doks.digitalocean.com/gpu-brand: nvidia   # GPU nodes only; delete to cover all nodes
+      hostNetwork: true
+      containers:
+        - name: install
+          image: busybox:1.36
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              mkdir -p /root-ssh
+              # Injected from the ConfigMap (ConfigMap content is the source of truth;
+              # update the ConfigMap + restart the pod to rotate the key)
+              cat /keys/authorized_keys > /root-ssh/authorized_keys
+              chmod 700 /root-ssh
+              chmod 600 /root-ssh/authorized_keys
+              echo "pubkey installed"
+              sleep infinity        # one-shot installs may use "exit 0"; the long-lived DaemonSet makes key rotation easy
+          volumeMounts:
+            - name: root-ssh
+              mountPath: /root-ssh
+            - name: ssh-keys
+              mountPath: /keys
+              readOnly: true
+      volumes:
+        - name: root-ssh
+          hostPath:
+            path: /root/.ssh
+            type: DirectoryOrCreate
+        - name: ssh-keys
+          configMap:
+            name: ssh-authorized-keys
