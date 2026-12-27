@@ -2,8 +2,6 @@
 
 # Containerized Jobs POC: Pyxis + Enroot Experimental Validation
 
-> *English version of [containerized-jobs-poc.md](containerized-jobs-poc.md).*
->
 > Hands-on validation record for [containerized-jobs-concepts-en.md](containerized-jobs-concepts-en.md): concepts and solution design live in that document; this one covers only steps, commands, and measured results. Test scripts and YAML live in this directory (`README.md` has the full layout; subdirectories `access/`, `storage/`, `rdma/`, `mariadb/`, `test-pods/`, `rx-pyxis/`); **all commands in this document assume this directory as the working directory**; "inferred" / "not tested" means not verified on this cluster.
 >
 > **⚠️ POC only, not production-ready.** Unhardened surfaces: node SSH open to the internet, no NetworkPolicy, root jobs, inter-job GPU isolation relying solely on environment-variable filtering (bypassable by a process; no kernel-level device access control enabled), single-replica database/controller, single root user. Before production, work through the checklist in 9.4.

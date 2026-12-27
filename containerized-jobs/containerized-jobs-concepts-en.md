@@ -2,8 +2,6 @@
 
 # Containerized Jobs: Pyxis + Enroot Principles and Design
 
-> *English version of [containerized-jobs-concepts.md](containerized-jobs-concepts.md).*
->
 > This document is the **principles and design** document for **Slurm-native containerized jobs** (daemonless container jobs): letting the slurmd worker pods of Slinky (Slurm in Kubernetes — Slurm components running as pods, jobs executed inside slurmd pods) launch containers while running jobs — without borrowing the host Docker daemon, using pyxis (a Slurm SPANK plugin) + enroot (a daemonless runtime) to implement `srun/sbatch --container-image`.
 >
 > **Sources and credibility**
