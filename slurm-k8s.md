@@ -6,9 +6,9 @@
 > - Slinky 部分来自 `SlinkyProject/slurm-operator`、`slurm-bridge` 仓库文档（已阅读，克隆在 nuc 的 `backup/ref/`）。
 > - 业界实践来自 2026-11 的联网检索，多为厂商自述，无独立市场调研。
 > - K8S 原生方案来自通用知识，未核实。
-> - 文中标注"实测"的内容来自本项目在 DOKS 上的部署和实验（详见 `basic.md`）；标注"未实测""推断"的内容是根据文档推断的。
+> - 文中标注"实测"的内容来自本项目在 DOKS 上的部署和实验（`basic.md`），以及 2026-12 完成的容器作业 POC（`containerized-jobs/` 软件包：`containerized-jobs-concepts.md` + `containerized-jobs-poc.md`）；标注"未实测""推断"的内容是根据文档推断的。
 >
-> **配套文档：** 实操记录见 `basic.md`；概念和原理见 `concepts.md`：[Operator（第 1 条）](concepts.md#operator)、[GPU 驱动与工具（第 11 条）](concepts.md#gpu-userland)、[故障检测与处理（第 16 条）](concepts.md#fault-handling)、[使用方式（第 14 条）](concepts.md#usage)、[伸缩原理（第 15 条）](concepts.md#scaling)、[Slinky 各组件（第 10 条）](concepts.md#components)。
+> **配套文档：** 实操记录见 `basic.md`；概念和原理见 `concepts.md`：[Operator（第 1 条）](concepts.md#operator)、[GPU 驱动与工具（第 11 条）](concepts.md#gpu-userland)、[故障检测与处理（第 16 条）](concepts.md#fault-handling)、[使用方式（第 14 条）](concepts.md#usage)、[伸缩原理（第 15 条）](concepts.md#scaling)、[Slinky 各组件（第 10 条）](concepts.md#components)。容器作业（pyxis + enroot）的原理与实操见 `containerized-jobs/` 软件包。
 
 ## 目录
 
@@ -119,7 +119,7 @@
 ### 3.5 要求与限制
 
 - Slurm 须使用 configless、`auth/slurm`、`auth/jwt`、`use_client_ids`；最低 Slurm 25.11。
-- 版本：chart 的 `kubeVersion` 为 `>= 1.29.0-0`；官方兼容矩阵里 1.2.X、1.3.X 支持 K8S 1.35–1.37（1.3.0 目前只有预发布 `1.3.0-rc1`）。本项目用 1.2.4，K8S 1.36.6。
+- 版本：chart 的 `kubeVersion` 为 `>= 1.29.0-0`；官方兼容矩阵里 1.2.X、1.3.X 支持 K8S 1.35–1.37（1.3.0 目前只有预发布 `1.3.0-rc1`）。本项目用 1.2.4，K8S 1.36.6（basic 集群）与 1.37.2（容器作业 POC 集群，安装级与 CR 实例级首验均过）。
 - 家目录和共享数据需要 RWX 存储。
 - 多节点 GPU 性能取决于 RDMA 网卡是否接入 pod（Multus/SR-IOV），见 operator 的 `docs/usage/sriov.md`。
 - 排错要看两层：K8S 管 pod，Slurm 管作业。
@@ -128,13 +128,17 @@
 
 <a id="s3-6"></a>
 
-### 3.6 容器作业（可选，非主流）
+### 3.6 容器作业（可选，已有实测）
 
 默认就是直接运行代码。若用户要沿用 `--container-image`，可用 pyxis + enroot：
 
 - 官方提供 `slurmd-pyxis`、`login-pyxis` 镜像，配置 `plugstack.conf`（必须用通配符 `include /usr/share/pyxis/*`），建议单独的 NodeSet 和分区。
-- 官方文档要求登录节点做 enroot 操作时 `privileged=true`；计算节点的权限需求文档没写。实测 slurmd 容器本来就是特权容器（operator 写死），所以计算节点上大概率不需要再额外开特权（推断；容器作业本身没有测试）。
-- 这是折中方案。本身就是容器的负载更适合模式 B 或 K8S 原生方案。
+- **已实测通过（2026-12，专用集群：K8S 1.37.2，MI325X×2 + MI350X×1，见 `containerized-jobs/`）**：
+  - 上游 `slurmd-pyxis` 对 ROCm 容器**开箱即用，零自建**；登录节点按官方要求 `privileged: true`，计算节点无需额外配置（slurmd 本来就是特权容器，operator 写死）。
+  - 容器**只换 rootfs**，网络/IPC/设备命名空间全部继承 worker pod——K8S 交给 pod 的 GPU/RDMA 设备、fabric 网卡天然进容器，仅共享存储需 `--container-mounts` 显式 bind。
+  - 容器内 GPU/RDMA/NIC/NFS 四要素全访问；**GPU Direct RDMA 已验证**：跨两节点 16-GPU AllReduce busbw 337 GiB/s，单节点 8-GPU 367 GiB/s——容器不是性能边界。
+  - per-job GPU 隔离为 **env 软隔离**（`ROCR/CUDA_VISIBLE_DEVICES`），多用户须配 `ConstrainDevices=yes`。
+- 适用边界：pyxis 适合**作业型**容器（跑完即退）；本身就是容器的常驻负载仍更适合模式 B 或 K8S 原生方案。
 
 [↑ 回到目录](#top)
 
@@ -206,7 +210,7 @@
 | 业务场景 | 推荐 |
 |----------|------|
 | 团队习惯 `sbatch/srun`，代码直接在节点上运行 | **模式 A** |
-| 同上，但用户要 `--container-image` | 模式 A + pyxis（要特权，折中） |
+| 同上，但用户要 `--container-image` | **模式 A + pyxis**（已实测：开箱即用、性能不打折；隔离为 env 软隔离） |
 | 工作负载本身是容器（PyTorchJob、Job、推理），又要 Slurm 统一排队/配额 | **模式 B**（注意版本） |
 | 已有 Slurm 集群，想借 K8S 弹性扩容或迁移 | 模式 C |
 | 没有 Slurm 历史包袱，以 Ray/Kubeflow/推理为主 | K8S 原生（Kueue/Volcano 等） |
@@ -217,7 +221,7 @@
 2. 作业是直接运行的代码，还是本身就是容器？前者 → 模式 A；后者 → 模式 B。
 3. 已有 Slurm 集群吗？有 → 考虑模式 C。
 
-**本项目：** DOKS（K8S 1.36.6）上 1 × H100 + 1 × MI325X 的 NVIDIA/AMD 混合 GPU 集群，用户以 Slurm 方式直接运行代码，采用**模式 A**，每种 GPU 一个 NodeSet 和分区（部署方案见 `basic.md` 第 4 章）。不做容器作业；将来有容器化负载时先评估 Kueue，或评估 bridge 1.2.x。实测结果见第 8 节。
+**本项目：** DOKS（K8S 1.36.6）上 1 × H100 + 1 × MI325X 的 NVIDIA/AMD 混合 GPU 集群，用户以 Slurm 方式直接运行代码，采用**模式 A**，每种 GPU 一个 NodeSet 和分区（部署方案见 `basic.md` 第 4 章）。容器作业（pyxis + enroot）已于 2026-12 在专用集群（2 × MI325X + 1 × MI350X，K8S 1.37.2）完成 POC，全部通过（见 `containerized-jobs/`）；bridge 与 K8S 原生方案的对照仍属将来事项。实测结果见第 8 节。
 
 [↑ 回到目录](#top)
 
@@ -227,7 +231,7 @@
 
 ## 8. 本项目的实测验证（模式 A）
 
-模式 A 在本项目（DOKS 1.36.6，Slurm 26.05.6，slurm-operator 1.2.4）上做过部署和实验，结论如下（细节和命令见 `basic.md`）：
+模式 A 在本项目（basic 集群：DOKS 1.36.6，Slurm 26.05.6，slurm-operator 1.2.4，1 × H100 + 1 × MI325X）上做过部署和实验，结论如下（细节和命令见 `basic.md`）；随后在专用 POC 集群上验证了容器作业（见本节末尾）：
 
 | 项目 | 结论 |
 |------|------|
@@ -239,7 +243,20 @@
 | 故障检测 | **只有一部分。** 有 K8S 节点状态、DOKS 的 GPU 状态、device plugin 健康；Slurm 没有 `HealthCheckProgram`；operator 的联动和 DOKS 自动修复**都没有配置**（自动修复的示例已用 `--dry-run` 校验，未应用） |
 | 自动伸缩 | **未搭建**（没有 Prometheus、KEDA，节点池也没开自动伸缩） |
 
-**没有测试的：** 多套 Slurm 集群并存（3.3）；模式 B（slurm-bridge）和模式 C；容器作业（pyxis）；节点间多节点 GPU 通信（NCCL 等）；SSH 和多用户身份；超过 2 个节点的规模。
+**没有测试的（指本表所列 basic 集群）：** 多套 Slurm 集群并存（3.3）；模式 B（slurm-bridge）和模式 C；SSH 和多用户身份；超过 2 个节点的规模。容器作业（pyxis）与节点间多节点 GPU 通信（NCCL/RCCL、GPU Direct RDMA）后来在**专用 POC 集群**上完成验证（见下）。
+
+**容器作业 POC（2026-12，专用集群 rs-slinky-poc：K8S 1.37.2，2 × MI325X×8 + 1 × MI350X×8，slurm-operator/slurm chart 1.2.4）：**
+
+| 项目 | 结论 |
+|------|------|
+| 部署 | **已验证。** pyxis NodeSet（mi325x8 ×2 + mi350x8 ×1）+ 分区，MariaDB 记账，NFS `/shared` |
+| 容器作业 | **已验证。** `srun/sbatch --container-image` 对 ROCm 容器开箱即用、零自建；`--container-name` 复用、`--container-save` 跨节点导出均可用 |
+| 容器内资源访问 | **已验证。** GPU/RDMA verbs/fabric 网卡/NFS 四要素全访问——enroot 只换 rootfs，其余继承 worker pod |
+| 性能 | **已验证。** 单节点 8-GPU AllReduce busbw **367 GiB/s**；跨两节点 16-GPU **337 GiB/s**（GPU Direct RDMA，NCCL 日志定案）——容器不是性能边界 |
+| 隔离 | **已验证为 env 软隔离。** `--gres=gpu:4` 作业只见 4 卡；`ENROOT_RESTRICT_DEV=y` 在 pod 语境不可用；硬隔离须 `ConstrainDevices=yes` |
+| AMD 特有 | MI350X 的 ionic NIC 需 `libionic1` 装进训练镜像层（漏装则 NCCL 静默回退 TCP）；MI325X（mlx5）不需要 |
+
+细节、命令与全部工件见 `containerized-jobs/` 软件包（`containerized-jobs-concepts.md` + `containerized-jobs-poc.md`）。
 
 **实测后对选型的补充：**
 
@@ -264,6 +281,7 @@
 
 **本项目**
 - `basic.md`（实操记录）、`concepts.md`（概念与原理）
+- `containerized-jobs/`（容器作业 POC 软件包：`containerized-jobs-concepts.md`、`containerized-jobs-poc.md`、全部部署与测试工件）
 - https://docs.digitalocean.com/products/kubernetes/how-to/configure-automatic-node-remediation/（DOKS 自动节点修复）
 
 **业界**
